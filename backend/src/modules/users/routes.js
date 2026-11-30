@@ -3,6 +3,7 @@ import { randomUUID, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import argon2 from 'argon2';
 import { AppError } from '../../http/errors.js';
+import { enqueueOutbox } from '../../db/write-helpers.js';
 
 const createUserSchema = z.object({
   username: z.string().trim().min(3).max(120), displayName: z.string().trim().min(1).max(180),
@@ -14,6 +15,10 @@ const patchUserSchema = z.object({
   email: z.string().trim().email().max(254).nullable().optional(),
   personId: z.string().uuid().nullable().optional(),
   role: z.enum(['admin', 'user']).optional()
+}).strict().refine(value => Object.keys(value).length > 0);
+const selfProfileSchema = z.object({
+  displayName: z.string().trim().min(1).max(180).optional(),
+  email: z.string().trim().email().max(254).nullable().optional()
 }).strict().refine(value => Object.keys(value).length > 0);
 const registrationSchema = z.object({
   username: z.string().trim().min(3).max(120), displayName: z.string().trim().min(1).max(180),
@@ -28,6 +33,27 @@ const approveSchema = z.object({
 export function createUsersRouter({ pool }) {
   const router = Router();
 
+  router.get('/ops/outbox', async (_req, res, next) => {
+    try {
+      const [[counts], [deadLetters]] = await Promise.all([
+        pool.execute(`SELECT
+          SUM(published_at IS NULL AND dead_lettered_at IS NULL) AS pending,
+          SUM(published_at IS NULL AND dead_lettered_at IS NULL AND leased_until > CURRENT_TIMESTAMP(3)) AS leased,
+          SUM(dead_lettered_at IS NOT NULL) AS deadLettered,
+          SUM(published_at >= DATE_SUB(CURRENT_TIMESTAMP(3), INTERVAL 24 HOUR)) AS publishedLast24Hours,
+          MIN(IF(published_at IS NULL AND dead_lettered_at IS NULL, occurred_at, NULL)) AS oldestPendingAt
+          FROM outbox_events`),
+        pool.execute(`SELECT id, event_type AS eventType, attempts, last_error_code AS lastErrorCode, occurred_at AS occurredAt, dead_lettered_at AS deadLetteredAt
+          FROM outbox_events WHERE dead_lettered_at IS NOT NULL ORDER BY dead_lettered_at DESC LIMIT 25`)
+      ]);
+      res.json({ data: {
+        pending: Number(counts[0].pending || 0), leased: Number(counts[0].leased || 0),
+        deadLettered: Number(counts[0].deadLettered || 0), publishedLast24Hours: Number(counts[0].publishedLast24Hours || 0),
+        oldestPendingAt: counts[0].oldestPendingAt, recentDeadLetters: deadLetters
+      } });
+    } catch (error) { next(error); }
+  });
+
   router.get('/users', async (_req, res, next) => {
     try {
       const [users] = await pool.execute(
@@ -40,21 +66,27 @@ export function createUsersRouter({ pool }) {
   });
 
   router.post('/users', async (req, res, next) => {
+    const connection = await pool.getConnection();
     try {
       const input = parse(createUserSchema, req.body);
       const temporaryPassword = randomBytes(24).toString('base64url');
       const id = randomUUID();
       const hash = await argon2.hash(temporaryPassword, { type: argon2.argon2id });
-      await pool.execute(
+      await connection.beginTransaction();
+      await connection.execute(
         `INSERT INTO app_users (id, username, normalized_username, display_name, email, normalized_email, password_hash, role, status, must_change_password, person_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', TRUE, ?)`,
         [id, input.username, normalize(input.username), input.displayName, input.email || null, input.email ? normalize(input.email) : null, hash, input.role, input.personId || null]
       );
+      await enqueueUserEvent(connection, 'user.created', id, req.id);
+      await connection.commit();
       res.status(201).json({ data: { id, username: input.username, temporaryPassword, mustChangePassword: true } });
-    } catch (error) { next(mapUnique(error) || validation(error)); }
+    } catch (error) { await connection.rollback(); next(mapUnique(error) || validation(error)); }
+    finally { connection.release(); }
   });
 
   router.patch('/users/:id', async (req, res, next) => {
+    const connection = await pool.getConnection();
     try {
       const input = parse(patchUserSchema, req.body);
       const id = uuid(req.params.id);
@@ -71,10 +103,14 @@ export function createUsersRouter({ pool }) {
       }
       fields.push('updated_at = CURRENT_TIMESTAMP(3)');
       values.push(id);
-      const [result] = await pool.execute(`UPDATE app_users SET ${fields.join(', ')} WHERE id = ? AND archived_at IS NULL`, values);
+      await connection.beginTransaction();
+      const [result] = await connection.execute(`UPDATE app_users SET ${fields.join(', ')} WHERE id = ? AND archived_at IS NULL`, values);
       if (!result.affectedRows) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy tài khoản đang hoạt động.');
+      await enqueueUserEvent(connection, 'user.updated', id, req.id);
+      await connection.commit();
       res.json({ data: { id, updated: true } });
-    } catch (error) { next(mapUnique(error) || validation(error)); }
+    } catch (error) { await connection.rollback(); next(mapUnique(error) || validation(error)); }
+    finally { connection.release(); }
   });
 
   router.post('/users/:id/archive', changeArchive(pool, true));
@@ -94,6 +130,7 @@ export function createUsersRouter({ pool }) {
         );
         if (!result.affectedRows) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy tài khoản đang hoạt động.');
         await connection.execute('UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP(3)) WHERE user_id = ? AND revoked_at IS NULL', [id]);
+        await enqueueUserEvent(connection, 'user.password.reset', id, req.id);
         await connection.commit();
       } catch (error) { await connection.rollback(); throw error; }
       finally { connection.release(); }
@@ -122,6 +159,7 @@ export function createUsersRouter({ pool }) {
         await connection.execute('INSERT INTO people (id, name, position_title, created_by) VALUES (?, ?, ?, ?)', [personId, input.person.name, input.person.positionTitle || null, req.auth.userId]);
       }
       await connection.execute(`UPDATE app_users SET status = 'active', person_id = ?, updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?`, [personId, id]);
+      await enqueueUserEvent(connection, 'user.approved', id, req.id);
       await connection.commit();
       res.json({ data: { id, status: 'active', personId } });
     } catch (error) { await connection.rollback(); next(mapUnique(error) || validation(error)); }
@@ -129,49 +167,100 @@ export function createUsersRouter({ pool }) {
   });
 
   router.post('/registrations/:id/reject', async (req, res, next) => {
+    const connection = await pool.getConnection();
     try {
       const id = uuid(req.params.id);
-      const [result] = await pool.execute(`UPDATE app_users SET status = 'rejected', updated_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND status = 'pending' AND archived_at IS NULL`, [id]);
+      await connection.beginTransaction();
+      const [result] = await connection.execute(`UPDATE app_users SET status = 'rejected', updated_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND status = 'pending' AND archived_at IS NULL`, [id]);
       if (!result.affectedRows) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy yêu cầu đăng ký đang chờ.');
+      await enqueueUserEvent(connection, 'user.rejected', id, req.id);
+      await connection.commit();
       res.json({ data: { id, status: 'rejected' } });
-    } catch (error) { next(error); }
+    } catch (error) { await connection.rollback(); next(error); }
+    finally { connection.release(); }
   });
 
+  return router;
+}
+
+export function createSelfProfileRouter({ pool }) {
+  const router = Router();
+  router.patch('/me', async (req, res, next) => {
+    const connection = await pool.getConnection();
+    try {
+      const input = parse(selfProfileSchema, req.body);
+      const assignments = [], values = [];
+      if ('displayName' in input) { assignments.push('display_name = ?'); values.push(input.displayName); }
+      if ('email' in input) {
+        assignments.push('email = ?', 'normalized_email = ?');
+        values.push(input.email || null, input.email ? normalize(input.email) : null);
+      }
+      assignments.push('updated_at = CURRENT_TIMESTAMP(3)');
+      values.push(req.auth.userId);
+      await connection.beginTransaction();
+      const [result] = await connection.execute(`UPDATE app_users SET ${assignments.join(', ')} WHERE id = ? AND archived_at IS NULL`, values);
+      if (!result.affectedRows) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy tài khoản đang hoạt động.');
+      await enqueueUserEvent(connection, 'user.updated', req.auth.userId, req.id);
+      const [rows] = await connection.execute(
+        `SELECT id, username, display_name, email, role, status, person_id, must_change_password, created_at, archived_at
+         FROM app_users WHERE id = ? LIMIT 1`, [req.auth.userId]
+      );
+      await connection.commit();
+      res.json({ data: publicUser(rows[0]) });
+    } catch (error) { await connection.rollback(); next(mapUnique(error) || validation(error)); }
+    finally { connection.release(); }
+  });
   return router;
 }
 
 export function createRegistrationRouter({ pool }) {
   const router = Router();
   router.post('/', async (req, res, next) => {
+    const connection = await pool.getConnection();
     try {
       const input = parse(registrationSchema, req.body);
       const id = randomUUID();
       const hash = await argon2.hash(input.password, { type: argon2.argon2id });
-      await pool.execute(
+      await connection.beginTransaction();
+      await connection.execute(
         `INSERT INTO app_users (id, username, normalized_username, display_name, email, normalized_email, password_hash, role, status)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'user', 'pending')`,
         [id, input.username, normalize(input.username), input.displayName, input.email || null, input.email ? normalize(input.email) : null, hash]
       );
+      await enqueueUserEvent(connection, 'user.registered', id, req.id);
+      await connection.commit();
       res.status(201).json({ data: { id, status: 'pending' } });
-    } catch (error) { next(mapUnique(error) || validation(error)); }
+    } catch (error) { await connection.rollback(); next(mapUnique(error) || validation(error)); }
+    finally { connection.release(); }
   });
   return router;
 }
 
 function changeArchive(pool, archived) {
   return async (req, res, next) => {
+    const connection = await pool.getConnection();
     try {
       const id = uuid(req.params.id);
-      const [result] = await pool.execute(
+      await connection.beginTransaction();
+      const [result] = await connection.execute(
         archived
           ? `UPDATE app_users SET archived_at = CURRENT_TIMESTAMP(3), status = 'inactive', updated_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND archived_at IS NULL`
           : `UPDATE app_users SET archived_at = NULL, status = 'active', updated_at = CURRENT_TIMESTAMP(3) WHERE id = ? AND archived_at IS NOT NULL`, [id]
       );
       if (!result.affectedRows) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy tài khoản phù hợp.');
-      if (archived) await pool.execute('UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP(3)) WHERE user_id = ? AND revoked_at IS NULL', [id]);
+      if (archived) await connection.execute('UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP(3)) WHERE user_id = ? AND revoked_at IS NULL', [id]);
+      await enqueueUserEvent(connection, archived ? 'user.archived' : 'user.restored', id, req.id);
+      await connection.commit();
       res.json({ data: { id, archived } });
-    } catch (error) { next(error); }
+    } catch (error) { await connection.rollback(); next(error); }
+    finally { connection.release(); }
   };
+}
+
+async function enqueueUserEvent(connection, eventType, userId, requestId) {
+  const [admins] = await connection.execute(`SELECT id FROM app_users WHERE role = 'admin' AND status = 'active' AND archived_at IS NULL`);
+  const recipients = [...new Set([...admins.map(row => row.id), userId])];
+  await enqueueOutbox(connection, { eventType, aggregateType: 'user', aggregateId: userId, payload: { id: userId }, requestId, recipients });
 }
 
 function publicUser(row) {

@@ -2,6 +2,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import argon2 from 'argon2';
 import { AppError } from '../../http/errors.js';
 import { createAccessToken, durationSeconds, newOpaqueToken, tokenHash } from './tokens.js';
+import { enqueueOutbox } from '../../db/write-helpers.js';
 
 const normalize = value => value.trim().toLocaleLowerCase('en-US');
 
@@ -98,7 +99,7 @@ export function createAuthService(pool, config) {
     await pool.execute('UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP(3)) WHERE id = ?', [session.id]);
   }
 
-  async function changePassword(userId, currentPassword, newPassword) {
+  async function changePassword(userId, currentPassword, newPassword, requestId) {
     const [rows] = await pool.execute('SELECT password_hash FROM app_users WHERE id = ? AND archived_at IS NULL LIMIT 1', [userId]);
     const user = rows[0];
     if (!user || !await argon2.verify(user.password_hash, currentPassword)) {
@@ -114,6 +115,11 @@ export function createAuthService(pool, config) {
       );
       if (!result.affectedRows) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy tài khoản.');
       await connection.execute('UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP(3)) WHERE user_id = ? AND revoked_at IS NULL', [userId]);
+      const [admins] = await connection.execute(`SELECT id FROM app_users WHERE role = 'admin' AND status = 'active' AND archived_at IS NULL`);
+      await enqueueOutbox(connection, {
+        eventType: 'user.password.changed', aggregateType: 'user', aggregateId: userId,
+        payload: { id: userId }, requestId, recipients: [...new Set([...admins.map(row => row.id), userId])]
+      });
       await connection.commit();
     } catch (error) { await connection.rollback(); throw error; }
     finally { connection.release(); }

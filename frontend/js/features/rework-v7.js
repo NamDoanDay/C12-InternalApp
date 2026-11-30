@@ -10,7 +10,7 @@ if (typeof state !== 'undefined' && state) {
 if (typeof decorateResourceTable !== 'undefined') decorateResourceTable = function () { };
 if (typeof upgradeHeader !== 'undefined') upgradeHeader = function () { };
 
-let catalogTypeFilter = 'all', catalogSearchV7 = '', resourceSearchV7 = '', resourceDraftV7, resourceTimelineV7 = '';
+let catalogTypeFilter = 'all', catalogSearchV7 = '', resourceSearchV7 = '', resourceDraftV7, resourceTimelineV7 = '', resourceSaveInFlightV7 = false, resourceSaveNeedsReloadV7 = false;
 const catalogTypesV7 = V7.DOCUMENT_TYPES;
 const normV7 = value => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
 const resourceCellV7 = (value, label = '') => `<span class="resource-cell-value"${label ? ` title="${esc(label)}"` : ''}>${esc(value || '—')}</span>`;
@@ -414,7 +414,7 @@ resourcesWorkspace = function () {
       <div class="table-footer">
         <div class="flex gap">
           <button class="btn text" id="addProjectionColumnBottom">${icon('plus')} Thêm cột</button>
-          <button type="button" class="btn text" data-action="add-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Thêm hàng mới</button>
+          <button type="button" class="btn text" id="addResourceRowsV7">${icon('plus')} Thêm hàng mới</button>
         </div>
         <span class="small muted">${records.length} hệ thống · Rê chuột để highlight hàng và ô</span>
       </div>
@@ -544,6 +544,17 @@ function exportResourceExcelV7(records) {
   }
 }
 
+function chooseResourceTableActionV7(kind) {
+  const label = kind === 'row' ? 'hàng' : 'cột';
+  drawer(`Thêm ${label}`, 'Chọn kiểu thao tác', `<div class="flex gap">
+    <button type="button" class="btn primary" data-resource-table-scope="common">Thêm ${label} chung</button>
+    <button type="button" class="btn" data-resource-table-scope="private">Thêm ${label} riêng</button>
+  </div>`);
+  $$('[data-resource-table-scope]').forEach(button => {
+    button.onclick = () => resourceTableActionV7(`${button.dataset.resourceTableScope}-${kind}`);
+  });
+}
+
 function resourceTableActionV7(kind) {
   const editable = state.resourceRecords.filter(canEditResourceV7);
   const documents = state.documents.filter(doc => !doc.archived && (doc.documentType || doc.type) === 'Công văn');
@@ -563,10 +574,43 @@ function resourceTableActionV7(kind) {
     state.resourceRecords.filter(r => (r.registeredDocumentIds || []).includes(docId)).forEach(r => { const app = r.documentAppendices?.[docId]; if (app) { app.columns ||= []; if (!app.columns.includes(name)) app.columns.push(name); (app.rows || []).forEach(row => row[name] ??= ''); (app.privateRows || []).forEach(row => row[name] ??= '') } });
     done('Đã thêm cột vào nhóm văn bản.');
   }, false, 'Thêm cột');
-  if (kind === 'private-column') return modal('Thêm cột riêng', `${field('Tên cột *', 'name', '', 'text', true)}<p class="small muted">Cột hiển thị sau Công văn đăng ký và Văn bản trao đổi; mỗi dòng có giá trị riêng.</p>`, data => {
-    const name = data.name.trim(); if (!name) throw Error('Nhập tên cột.'); if (!isResourceDirectColumnV7(name)) throw Error('Tên cột này đã có trong thông tin hệ thống.'); state.resourcePrivateColumns ||= []; if (state.resourcePrivateColumns.includes(name)) throw Error('Tên cột đã tồn tại.');
-    state.resourcePrivateColumns.push(name); state.resourceRecords.forEach(r => { r.hardwareColumns ||= ['STT']; if (!r.hardwareColumns.includes(name)) r.hardwareColumns.push(name); (r.hardwareRows || []).forEach(row => row[name] ??= ''); Object.values(r.documentAppendices || {}).forEach(app => (app.privateRows || []).forEach(row => row[name] ??= '')) }); done('Đã thêm cột riêng.');
-  }, false, 'Thêm cột');
+  if (kind === 'private-column') {
+    let updatedCount = null;
+    return modal('Thêm cột riêng', `${field('Tên cột *', 'name', '', 'text', true)}<p class="small muted">Cột hiển thị sau Công văn đăng ký và Văn bản trao đổi; mỗi dòng có giá trị riêng.</p>`, async (data, form) => {
+      const name = data.name.trim();
+      if (!name) throw Error('Nhập tên cột.');
+      if (!isResourceDirectColumnV7(name)) throw Error('Tên cột này đã có trong thông tin hệ thống.');
+      if (window.C12Api) {
+        if (!C12Api.authenticated) throw Object.assign(new Error('Phiên đăng nhập đã hết hạn.'), { scope: 'Backend', code: 'AUTH_REQUIRED' });
+        if (updatedCount === null) {
+          const editableRecords = state.resourceRecords.filter(canEditResourceV7);
+          if (!editableRecords.length) throw Error('Bạn không có tài nguyên nào trong phạm vi được phép sửa để thêm cột.');
+          const pending = editableRecords.filter(record => !(record.hardwareColumns || []).includes(name));
+          if (!pending.length) throw Error('Cột này đã tồn tại trong các tài nguyên bạn được phép sửa.');
+          const result = await C12Api.post('/resources/private-columns', {
+            name, resources: pending.map(record => ({ id: record.id, version: record.version }))
+          });
+          updatedCount = result.updatedCount;
+          form.elements.name.readOnly = true;
+        }
+        let next;
+        try { next = await C12Api.loadWorkspace(() => form.isConnected); }
+        catch (error) {
+          error.message = `Đã lưu cột cho ${updatedCount} tài nguyên. Chưa tải lại được bảng. ${error.message}`;
+          throw error;
+        }
+        if (!next) { window.c12PendingRealtimeRefresh = true; flushPendingRealtimeRefresh(); return; }
+        state = next;
+        closeOverlay(); render(); toast(`Đã thêm cột riêng cho ${updatedCount} tài nguyên trong phạm vi được phép sửa.`);
+        return;
+      }
+      state.resourcePrivateColumns ||= [];
+      if (state.resourcePrivateColumns.includes(name)) throw Error('Tên cột đã tồn tại.');
+      state.resourcePrivateColumns.push(name);
+      state.resourceRecords.forEach(r => { r.hardwareColumns ||= ['STT']; if (!r.hardwareColumns.includes(name)) r.hardwareColumns.push(name); (r.hardwareRows || []).forEach(row => row[name] ??= ''); Object.values(r.documentAppendices || {}).forEach(app => (app.privateRows || []).forEach(row => row[name] ??= '')) });
+      return done('Đã thêm cột riêng.');
+    }, false, 'Thêm cột');
+  }
   if (kind === 'common-row') {
     const units = [...new Set(editable.map(r => r.unit))], selectedUnit = units[0] || '';
     if (!units.length) return toast('Chưa có tài nguyên để thêm hàng chung.');
@@ -599,7 +643,8 @@ function resourceDeleteColumnV7(docId, column) {
   const linkedRecords = state.resourceRecords.filter(record => (record.registeredDocumentIds || []).includes(docId));
   if (!admin() && !linkedRecords.every(canEditResourceV7)) return toast('Bạn không có quyền quản lý cột của nhóm công văn này.');
   modal('Xóa cột trong nhóm công văn', `<p>Bạn có chắc muốn xóa cột <strong>${esc(column)}</strong> khỏi công văn <strong>${esc(doc.no || doc.documentType)}</strong>?</p><p class="small muted">Giá trị của cột này trong các dòng phụ lục thuộc công văn sẽ bị xóa. Các nhóm công văn khác không bị ảnh hưởng.</p>`, async () => {
-    if (window.C12Api?.authenticated) {
+    if (window.C12Api) {
+      if (!C12Api.authenticated) throw Object.assign(new Error('Phiên đăng nhập đã hết hạn.'), { scope: 'Backend', code: 'AUTH_REQUIRED' });
       const record = linkedRecords.find(item => canEditResourceV7(item));
       if (!record) throw Error('Không có tài nguyên liên kết mà bạn được phép sửa.');
       const draft = V7.clone(record), appendix = draft.documentAppendices?.[docId];
@@ -607,7 +652,7 @@ function resourceDeleteColumnV7(docId, column) {
       appendix.columns = (appendix.columns || []).filter(name => name !== column);
       [...(appendix.rows || []), ...(appendix.privateRows || [])].forEach(row => { delete row[column] });
       await C12Api.patch(`/resources/${encodeURIComponent(record.id)}/appendices/${encodeURIComponent(docId)}/schema`, {
-        columns: appendix.columns, version: record.version, schemaVersion: appendix.version
+        columns: appendix.columns, version: record.version, schemaVersion: appendix.schemaVersion
       });
       state = await C12Api.loadWorkspace(); closeOverlay(); render(); toast(`Đã xóa cột “${column}” khỏi công văn ${doc.no || doc.documentType}.`); return;
     }
@@ -744,6 +789,7 @@ function resourceFormV7(id = '') {
   if (current && !canEditResourceV7(current)) return toast('Bạn không có quyền sửa tài nguyên này.');
   const directColumns = (state.resourcePrivateColumns || []).filter(isResourceDirectColumnV7);
   resourceDraftV7 = V7.clone(current || { id: '', unit: '', agency: '', system: '', level: 'Địa phương', registeredDocumentIds: [], assetDocumentIds: [], exchangeDocumentIds: [], attachments: [], createTask: false, hardwareColumns: ['STT', ...directColumns], hardwareRows: [{ STT: '1', ...Object.fromEntries(directColumns.map(c => [c, ''])) }], sharedHardwareRowCount: 1, documentAppendices: {}, customFields: [], revisions: [], createdBy: '', editors: [], createdAt: '', updatedAt: '' });
+  resourceDraftV7.saveOutcomeUncertain = false;
   resourceDraftV7.assetDocumentIds ||= resourceDraftV7.exchangeDocumentIds || [];
   resourceDraftV7.sharedHardwareRowCount ||= Math.max(resourceDraftV7.hardwareRows?.length || 1, 1);
   resourceDraftV7.documentAppendices ||= {};
@@ -782,10 +828,12 @@ function captureEmbeddedResourceTaskV7(resource) {
 function quickResourceDocumentV7(data, files = []) {
   const no = String(data.no || '').trim(), type = 'Văn bản cấp tài nguyên';
   const found = no && state.documents.find(doc => !doc.archived && (doc.documentType || doc.type) === type && normV7(doc.no) === normV7(no));
-  if (found) { resourceDraftV7.assetDocumentIds = [...new Set([...resourceDocumentIdsV7(resourceDraftV7), found.id])]; return found; }
-  const doc = { ...data, no, documentType: type, type, id: V7.id(), files, createdAt: V7.now(), updatedAt: V7.now() };
+  if (found && !window.C12Api) { resourceDraftV7.assetDocumentIds = [...new Set([...resourceDocumentIdsV7(resourceDraftV7), found.id])]; return found; }
+  const previousId = resourceDraftV7.pendingAssetDocument?.id;
+  const ids = resourceDocumentIdsV7(resourceDraftV7).filter(id => id !== previousId || state.documents.some(doc => doc.id === id));
+  const doc = { ...data, no, documentType: type, type, id: found?.id || V7.id(), files, createdAt: V7.now(), updatedAt: V7.now() };
   resourceDraftV7.pendingAssetDocument = doc;
-  resourceDraftV7.assetDocumentIds = [...new Set([...resourceDocumentIdsV7(resourceDraftV7), doc.id])];
+  resourceDraftV7.assetDocumentIds = [...new Set([...ids, doc.id])];
   return doc;
 }
 
@@ -811,6 +859,7 @@ function drawResourceFormV7() {
     <section class="surface"><label class="resource-create-task-toggle"><input type="checkbox" name="createTaskV7" ${r.createTask ? 'checked' : ''}> Tạo kèm công việc</label><p class="small muted">Khi bật, tài nguyên và task sẽ được lưu cùng lúc.</p>${resourceTaskCardV7(r)}</section>
     <p class="error" id="resourceErrorV7" role="alert"></p><div class="modal-foot"><button type="button" class="btn" id="resourceCancelV7">Hủy</button><button type="submit" class="btn primary">Lưu tài nguyên</button></div></form>`, true);
   const form = $('#resourceFormV7');
+  let stagingDocument = false;
   const capture = () => {
     for (const key of ['unit', 'agency', 'system', 'level']) if (form.elements[key]) r[key] = form.elements[key].value;
     $$('[data-resource-doc]').forEach(c => { const key = c.dataset.resourceDoc; r[key] ||= []; r[key] = r[key].filter(x => x !== c.value); if (c.checked) r[key].push(c.value) });
@@ -826,8 +875,39 @@ function drawResourceFormV7() {
     $$('[data-resource-custom-value-v7]').forEach(e => r.customFields[+e.dataset.resourceCustomValueV7].value = e.value);
   };
 
-  form.oninput = capture; form.onchange = e => { capture(); if (e.target.matches('[data-resource-doc], [name="createTaskV7"]')) { if (e.target.name === 'createTaskV7') r.createTask = e.target.checked; drawResourceFormV7() } };
-  form.onsubmit = async e => { e.preventDefault(); capture(); try { await saveResourceWithTaskV7(r) } catch (err) { $('#resourceErrorV7').textContent = err.message } };
+  form.oninput = capture;
+  form.onchange = e => {
+    capture();
+    if (!e.target.matches('[data-resource-doc], [name="createTaskV7"]')) return;
+    if (e.target.name === 'createTaskV7') r.createTask = e.target.checked;
+    if (!resourceSaveInFlightV7 && !stagingDocument) drawResourceFormV7();
+  };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (resourceSaveInFlightV7 || stagingDocument) return;
+    capture();
+    if (resourceSaveNeedsReloadV7 || r.saveOutcomeUncertain) { $('#resourceErrorV7').textContent = 'Kết quả lần lưu trước chưa thể xác minh an toàn. Bản nháp đang được giữ; hãy tải lại workspace để đồng bộ trước khi thử lưu tiếp.'; return; }
+    if (r.lastMutationCommitted) { $('#resourceErrorV7').textContent = 'Tài nguyên đã được lưu trên máy chủ nhưng chưa tải lại được dữ liệu. Bản nháp vẫn được giữ; hãy tải lại trang để đồng bộ trước khi tiếp tục.'; return; }
+    const submit = form.querySelector('[type="submit"]');
+    const controls = $$('input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)', form)
+      .filter(control => control.id !== 'resourceCancelV7');
+    resourceSaveInFlightV7 = true;
+    form.setAttribute('aria-busy', 'true');
+    controls.forEach(control => { control.disabled = true; });
+    try { await saveResourceWithTaskV7(r, form); }
+    catch (err) {
+      if (err.code === 'NETWORK_UNAVAILABLE') { r.saveOutcomeUncertain = true; resourceSaveNeedsReloadV7 = true; }
+      if (r.lastMutationCommitted) resourceSaveNeedsReloadV7 = true;
+      if (!form.isConnected) return;
+      form.querySelector('#resourceErrorV7').textContent = `${C12FormErrorMessage(err, 'Không thể lưu tài nguyên.')}${r.saveOutcomeUncertain ? ' Kết quả lưu chưa xác định; tải lại workspace trước khi thử lại để tránh tạo trùng.' : ''}${r.lastMutationCommitted ? ' Tài nguyên đã được lưu trên máy chủ; tải lại trang để đồng bộ trước khi tiếp tục.' : ''}`;
+      if (r.saveOutcomeUncertain && submit) submit.disabled = true;
+    } finally {
+      resourceSaveInFlightV7 = false;
+      form.removeAttribute('aria-busy');
+      controls.forEach(control => { control.disabled = false; });
+      if (submit?.isConnected && (r.saveOutcomeUncertain || r.lastMutationCommitted)) submit.disabled = true;
+    }
+  };
   $('#resourceCancelV7').onclick = closeOverlay;
   $('#resourceFilesV7')?.addEventListener('change', async e => { try { r.attachments.push(...await storeFiles(e.target.files)); drawResourceFormV7() } catch (err) { $('#resourceErrorV7').textContent = err.message } });
   $('#resourceAddFieldV7').onclick = () => { capture(); r.customFields.push({ name: '', value: '' }); drawResourceFormV7() };
@@ -836,47 +916,64 @@ function drawResourceFormV7() {
   $$('[data-del-custom-col]').forEach(button => button.onclick = () => { capture(); const index = +button.dataset.delCustomCol, column = r.taskDraft.customTable.columns[index]; r.taskDraft.customTable.columns.splice(index, 1); r.taskDraft.customTable.rows.forEach(row => delete row[column]); drawResourceFormV7() });
   $$('[data-del-custom-row]').forEach(button => button.onclick = () => { capture(); r.taskDraft.customTable.rows.splice(+button.dataset.delCustomRow, 1); drawResourceFormV7() });
   $('#resourceQuickDocumentToggleV7')?.addEventListener('click', () => { const panel = $('#resourceQuickDocumentV7'); panel.hidden = !panel.hidden });
-  $('#resourceQuickDocumentSaveV7')?.addEventListener('click', async () => {
+  $('#resourceQuickDocumentSaveV7')?.addEventListener('click', async event => {
+    if (stagingDocument || resourceSaveInFlightV7) return;
+    const button = event.currentTarget, submit = form.querySelector('[type="submit"]');
+    stagingDocument = true; button.disabled = true;
+    const submitDisabled = submit.disabled;
+    submit.disabled = true;
     try {
-      capture(); const quick = $('#resourceFormV7'), files = quick.elements.quickDocFilesV7.files.length ? await storeFiles(quick.elements.quickDocFilesV7.files) : [];
-      const doc = quickResourceDocumentV7({ no: quick.elements.quickDocNoV7.value, date: quick.elements.quickDocDateV7.value, summary: quick.elements.quickDocSummaryV7.value, agency: quick.elements.quickDocAgencyV7.value, note: quick.elements.quickDocNoteV7.value }, files);
-      r.pendingAssetDocument = doc; drawResourceFormV7(); toast('Đã liên kết văn bản cấp tài nguyên. Văn bản sẽ được lưu cùng tài nguyên.');
-    } catch (err) { $('#resourceErrorV7').textContent = err.message }
+      capture();
+      const { quickDocFilesV7, quickDocNoV7, quickDocDateV7, quickDocSummaryV7, quickDocAgencyV7, quickDocNoteV7 } = form.elements;
+      const data = { no: quickDocNoV7.value, date: quickDocDateV7.value, summary: quickDocSummaryV7.value, agency: quickDocAgencyV7.value, note: quickDocNoteV7.value };
+      const files = quickDocFilesV7.files.length ? await storeFiles(quickDocFilesV7.files) : [];
+      if (!form.isConnected) return;
+      r.pendingAssetDocument = quickResourceDocumentV7(data, files);
+      drawResourceFormV7(); toast('Văn bản sẽ được lưu và liên kết khi lưu tài nguyên.');
+    } catch (err) {
+      if (form.isConnected) form.querySelector('#resourceErrorV7').textContent = C12FormErrorMessage(err, 'Không thể chuẩn bị văn bản cấp tài nguyên.');
+    } finally {
+      stagingDocument = false; button.disabled = false; submit.disabled = submitDisabled;
+    }
   });
   $$('[data-resource-custom-del-v7]').forEach(b => b.onclick = () => { capture(); r.customFields.splice(+b.dataset.resourceCustomDelV7, 1); drawResourceFormV7() });
 }
 
-async function ensureQuickAssetDocumentApiV7(quick) {
-  if (!quick) return null;
-  let linked = quick.no && state.documents.find(doc => !doc.archived && (doc.documentType || doc.type) === quick.documentType && normV7(doc.no) === normV7(quick.no));
-  const fileIds = [...new Set([...(linked?.files || []).map(file => file.id), ...(quick.files || []).map(file => file.id)].filter(Boolean))];
-  const payload = { documentType: quick.documentType || 'Văn bản cấp tài nguyên', documentNumber: quick.no || null, issueDate: quick.date || null, issuingAgency: quick.agency || null, summary: quick.summary || null, note: quick.note || null, fileIds };
-  if (!linked) linked = await C12Api.post('/documents', payload);
-  else if ((quick.files || []).length) await C12Api.patch(`/documents/${encodeURIComponent(linked.id)}`, { ...payload, version: linked.version });
-  return linked;
+function resourceAssetPayloadV7(draft) {
+  const quick = draft.pendingAssetDocument;
+  const ids = new Set(resourceDocumentIdsV7(draft));
+  if (!quick || !ids.delete(quick.id)) return { assetDocumentIds: [...ids] };
+  return {
+    assetDocumentIds: [...ids],
+    quickAssetDocument: {
+      documentNumber: quick.no || null, issueDate: quick.date || null, issuingAgency: quick.agency || null, summary: quick.summary || null,
+      note: quick.note || null, fileIds: [...new Set((quick.files || []).map(file => file.id).filter(Boolean))]
+    }
+  };
 }
 
 async function saveResourceV7(draft, { defer = false, allowTaskCreator = false } = {}) {
-  if (window.C12Api?.authenticated && !defer) {
-    const quick = draft.pendingAssetDocument;
-    let assetDocumentIds = [...new Set(draft.assetDocumentIds || draft.exchangeDocumentIds || [])];
-    if (quick) {
-      const linked = await ensureQuickAssetDocumentApiV7(quick);
-      assetDocumentIds = [...new Set([...assetDocumentIds, linked.id])];
-    }
+  if (window.C12Api && !defer) {
+    if (!C12Api.authenticated) throw Object.assign(new Error('Phiên đăng nhập đã hết hạn.'), { scope: 'Backend', code: 'AUTH_REQUIRED' });
     const directColumns = [...new Set([...(state.resourcePrivateColumns || []), ...(draft.hardwareColumns || []).filter(isResourceDirectColumnV7)])];
+    const registeredIds = new Set(draft.registeredDocumentIds || []);
     const directRows = (draft.hardwareRows || []).map(row => Object.fromEntries(directColumns.map(column => [column, row[column] ?? ''])));
     const payload = {
       unitName: draft.unit.trim(), managingAgency: draft.agency.trim(), systemName: draft.system.trim(), levelName: draft.level || null,
       directColumns, directRows, customFields: (draft.customFields || []).map(field => ({ id: field.id, label: field.label || field.name || '', value: field.value })),
-      registeredDocumentIds: draft.registeredDocumentIds || [], assetDocumentIds, taskIds: draft.id ? resourceTaskIdsV7(draft) : [],
+      registeredDocumentIds: draft.registeredDocumentIds || [], ...resourceAssetPayloadV7(draft), taskIds: draft.id ? resourceTaskIdsV7(draft) : [],
       fileIds: (draft.attachments || []).map(file => file.id).filter(Boolean),
-      appendices: Object.fromEntries(Object.entries(draft.documentAppendices || {}).map(([documentId, app]) => [documentId, { columns: [...new Set([...(app.columns || []), ...resourceDocColumnsV7(documentId, [draft])])], sharedHardwareRowCount: Math.max(draft.sharedHardwareRowCount || 1, app.rows?.length || 0), sharedRows: app.rows || [], privateRows: app.privateRows || [] }]))
+      appendices: Object.fromEntries(Object.entries(draft.documentAppendices || {}).filter(([documentId]) => registeredIds.has(documentId)).map(([documentId, app]) => [documentId, { columns: [...new Set([...(app.columns || []), ...resourceDocColumnsV7(documentId, [draft])])], sharedHardwareRowCount: Math.max(draft.sharedHardwareRowCount || 1, app.rows?.length || 0), sharedRows: app.rows || [], privateRows: app.privateRows || [] }]))
     };
     if (!payload.unitName || !payload.managingAgency || !payload.systemName) throw Error('Nhập tên đơn vị, cơ quan quản lý và hệ thống.');
-    if (draft.id) await C12Api.patch(`/resources/${encodeURIComponent(draft.id)}`, { ...payload, version: draft.version });
-    else await C12Api.post('/resources', payload);
-    state = await C12Api.loadWorkspace(); resourceDraftV7 = null; closeOverlay(); render(); toast('Đã lưu tài nguyên trên máy chủ.');
+    const saved = draft.id
+      ? await C12Api.patch(`/resources/${encodeURIComponent(draft.id)}`, { ...payload, version: draft.version })
+      : await C12Api.post('/resources', payload);
+    draft.id = saved?.id || draft.id;
+    draft.version = saved?.version || draft.version || 1;
+    draft.assetDocumentIds = saved.assetDocumentIds; draft.exchangeDocumentIds = saved.assetDocumentIds; draft.pendingAssetDocument = null;
+    draft.lastMutationCommitted = true;
+    state = await C12Api.loadWorkspace(); draft.lastMutationCommitted = false; resourceSaveNeedsReloadV7 = false; resourceDraftV7 = null; closeOverlay(); render(); toast('Đã lưu tài nguyên trên máy chủ.');
     return state.resourceRecords.find(item => [item.unit, item.agency, item.system].map(normV7).join('|') === [payload.unitName, payload.managingAgency, payload.systemName].map(normV7).join('|'));
   }
   const stateBackup = defer ? null : V7.clone(state);
@@ -936,29 +1033,35 @@ async function saveResourceV7(draft, { defer = false, allowTaskCreator = false }
   return target;
 }
 
-async function saveResourceWithTaskV7(draft) {
-  if (window.C12Api?.authenticated) {
+async function saveResourceWithTaskV7(draft, form) {
+  if (window.C12Api) {
+    if (!C12Api.authenticated) throw Object.assign(new Error('Phiên đăng nhập đã hết hạn.'), { scope: 'Backend', code: 'AUTH_REQUIRED' });
     captureEmbeddedResourceTaskV7(draft);
     const task = draft.taskDraft;
     if (draft.createTask && (!task?.title?.trim() || !task.managementGroupId || !(task.assigneeIds || []).length)) throw Error('Nhập tiêu đề, nhóm quản lý và người được giao cho công việc đi kèm.');
-    let assetDocumentIds = [...new Set(draft.assetDocumentIds || draft.exchangeDocumentIds || [])], quick = draft.pendingAssetDocument;
-    if (quick) {
-      const linked = await ensureQuickAssetDocumentApiV7(quick);
-      assetDocumentIds = [...new Set([...assetDocumentIds, linked.id])];
-    }
     const columns = [...new Set([...(state.resourcePrivateColumns || []), ...(draft.hardwareColumns || []).filter(isResourceDirectColumnV7)])];
+    const registeredIds = new Set(draft.registeredDocumentIds || []);
     const body = {
       unitName: draft.unit.trim(), managingAgency: draft.agency.trim(), systemName: draft.system.trim(), levelName: draft.level || null,
       directColumns: columns, directRows: (draft.hardwareRows || []).map(row => Object.fromEntries(columns.map(column => [column, row[column] ?? '']))),
       customFields: (draft.customFields || []).map(field => ({ id: field.id, label: field.label || field.name || '', value: field.value })),
-      registeredDocumentIds: draft.registeredDocumentIds || [], assetDocumentIds,
-      taskIds: [], fileIds: (draft.attachments || []).map(file => file.id).filter(Boolean),
-      appendices: Object.fromEntries(Object.entries(draft.documentAppendices || {}).map(([documentId, app]) => [documentId, { columns: [...new Set([...(app.columns || []), ...resourceDocColumnsV7(documentId, [draft])])], sharedHardwareRowCount: Math.max(draft.sharedHardwareRowCount || 1, app.rows?.length || 0), sharedRows: app.rows || [], privateRows: app.privateRows || [] }]))
+      registeredDocumentIds: draft.registeredDocumentIds || [], ...resourceAssetPayloadV7(draft),
+      taskIds: draft.id ? resourceTaskIdsV7(draft) : [], fileIds: (draft.attachments || []).map(file => file.id).filter(Boolean),
+      appendices: Object.fromEntries(Object.entries(draft.documentAppendices || {}).filter(([documentId]) => registeredIds.has(documentId)).map(([documentId, app]) => [documentId, { columns: [...new Set([...(app.columns || []), ...resourceDocColumnsV7(documentId, [draft])])], sharedHardwareRowCount: Math.max(draft.sharedHardwareRowCount || 1, app.rows?.length || 0), sharedRows: app.rows || [], privateRows: app.privateRows || [] }]))
     };
     if (draft.createTask) body.createTask = true, body.task = C12Api.taskPayload({ ...task, type: 'resource', resourceData: draft, attachments: draft.attachments || [], customFields: draft.customFields || [] });
-    if (draft.id) await C12Api.patch(`/resources/${encodeURIComponent(draft.id)}`, { ...body, version: draft.version });
-    else await C12Api.post('/resources', body);
-    state = await C12Api.loadWorkspace(); resourceDraftV7 = null; closeOverlay(); render(); toast(draft.createTask ? 'Đã lưu tài nguyên và công việc đi kèm.' : 'Đã lưu tài nguyên.'); return;
+    const saved = draft.id
+      ? await C12Api.patch(`/resources/${encodeURIComponent(draft.id)}`, { ...body, version: draft.version })
+      : await C12Api.post('/resources', body);
+    draft.id = saved?.id || draft.id;
+    draft.version = saved?.version || draft.version || 1;
+    draft.assetDocumentIds = saved.assetDocumentIds; draft.exchangeDocumentIds = saved.assetDocumentIds; draft.pendingAssetDocument = null;
+    if (saved?.taskId && draft.taskDraft) { draft.taskDraft.id = saved.taskId; draft.taskDraft.version = 1; }
+    draft.lastMutationCommitted = true;
+    const next = await C12Api.loadWorkspace(() => !form || form.isConnected);
+    draft.lastMutationCommitted = false; resourceSaveNeedsReloadV7 = false;
+    if (!next) { window.c12PendingRealtimeRefresh = true; flushPendingRealtimeRefresh(); return; }
+    state = next; resourceDraftV7 = null; closeOverlay(); render(); toast(draft.createTask ? 'Đã lưu tài nguyên và công việc đi kèm.' : 'Đã lưu tài nguyên.'); return;
   }
   const backup = V7.clone(state);
   const stagedFiles = { ...taskDraftFiles }, stagedDocuments = V7.clone(taskDraftDocuments);
@@ -1051,12 +1154,8 @@ function bindV7() {
   $('#resourceSearchV7')?.addEventListener('input', e => { resourceSearchV7 = e.target.value; render() });
   $('#resourceDocumentFilterV7')?.addEventListener('change', e => { resourceFilters.documents = e.target.value ? [e.target.value] : []; render() });
   $('#resourceSelfV7')?.addEventListener('change', e => { resourceFilters.self = e.target.value === 'mine'; render() });
-  $('#resourceAddCommonColV7')?.addEventListener('click', () => resourceTableActionV7('common-column'));
-  $('#resourceAddPrivateColV7')?.addEventListener('click', () => resourceTableActionV7('private-column'));
-  $('#resourceAddCommonRowV7')?.addEventListener('click', () => resourceTableActionV7('common-row'));
-  $('#resourceAddPrivateRowV7')?.addEventListener('click', () => resourceTableActionV7('private-row'));
-  const addCol = () => resourceTableActionV7('common-column');
-  $('#addProjectionColumnBottom')?.addEventListener('click', addCol);
+  $('#addProjectionColumnBottom')?.addEventListener('click', () => chooseResourceTableActionV7('column'));
+  $('#addResourceRowsV7')?.addEventListener('click', () => chooseResourceTableActionV7('row'));
   $('#exportResourceExcelV7')?.addEventListener('click', async () => {
     const recs = state.resourceRecords.filter(record => {
       if (resourceFilters.self && !linkedResourceTasksV7(record).some(task => (task.assigneeIds || []).includes(session))) return false;

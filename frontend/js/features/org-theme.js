@@ -79,57 +79,45 @@ function groupForm(id){
     d.code=d.code.trim().toUpperCase();
     if(!/^[A-Z0-9]+$/.test(d.code))throw Error('Mã nhóm chỉ gồm chữ hoa không dấu và số.');
     if(state.taskGroups.some(x=>x.id!==id&&x.code===d.code))throw Error('Mã nhóm đã tồn tại.');
-    if(id)Object.assign(g,d);else state.taskGroups.push({...d,id:M.id(),archived:false});
-    done('Đã lưu nhóm nghiệp vụ');
+    const payload = { name: d.name, code: d.code };
+    const write = id
+      ? C12Api.patch(`/organization/groups/${encodeURIComponent(id)}`, { ...payload, version: g.version })
+      : C12Api.post('/organization/groups', payload);
+    await finishWorkspaceMutation(write, 'Đã lưu nhóm nghiệp vụ.');
   });
 
-  $('#archiveGroup')?.addEventListener('click',()=>{
+  $('#archiveGroup')?.addEventListener('click',async event=>{
     if(state.people.some(p=>p.groupId===id))return toast('Chuyển cán bộ sang nhóm khác trước khi xóa nhóm.');
-    g.archived=true;
-    done('Đã lưu trữ nhóm');
+    const button = event.currentTarget;
+    button.disabled = true;
+    try { await finishWorkspaceMutation(C12Api.post(`/organization/groups/${encodeURIComponent(id)}/archive`, {}), 'Đã lưu trữ nhóm.'); }
+    catch (error) { C12Api.report(error); }
+    finally { button.disabled = false; }
   });
 }
 
 function movePersonDialog(pid){
   if(!admin())return;
   let p=state.people.find(x=>x.id===pid);
+  if (!p) return;
   modal('Chuyển nhóm: '+p.name,`
     <p class="notice">Task một người nhận sẽ tự động đổi nhóm quản lý và mã task. Task nhiều người nhận được giữ nguyên mã.</p>
     <label class="field">
       <span>Nhóm mới</span>
       <select name="groupId">
+        <option value="">Chưa phân nhóm</option>
         ${state.taskGroups.filter(g=>!g.archived).map(g=>`<option value="${g.id}" ${p.groupId===g.id?'selected':''}>${esc(g.name)} (${esc(g.code)})</option>`).join('')}
       </select>
     </label>
   `,async d=>{
-    M.movePerson(state,me(),pid,d.groupId);
-    done('Đã chuyển nhóm và ghi lịch sử');
+    await movePersonToGroup(pid, d.groupId, p.version);
   });
 }
 
-personForm=function(id){
-  if(!admin())return;
-  originalPersonForm(id);
-  let p=state.people.find(x=>x.id===id);
-  $('#editForm .drawer-body')?.insertAdjacentHTML('afterbegin',`
-    <label class="field" style="margin-bottom:12px">
-      <span>Nhóm chuyên môn</span>
-      <select name="groupId">
-        <option value="">Chưa phân nhóm</option>
-        ${state.taskGroups.filter(g=>!g.archived).map(g=>`<option value="${g.id}" ${p?.groupId===g.id?'selected':''}>${esc(g.name)}</option>`).join('')}
-      </select>
-    </label>
-  `);
-  let f=$('#editForm'),originalSubmit=f.onsubmit;
-  f.onsubmit=async e=>{
-    let next=f.elements.groupId?.value;
-    if(p&&next&&next!==p.groupId){
-      try{M.movePerson(state,me(),p.id,next)}
-      catch(err){e.preventDefault();$('#formError').textContent=err.message;return}
-    }
-    return originalSubmit(e);
-  };
-};
+async function movePersonToGroup(personId, groupId, version = state.people.find(p => p.id === personId)?.version) {
+  if (!admin() || !version) throw Error('Không tìm thấy hồ sơ nhân sự có thể chuyển nhóm.');
+  await finishWorkspaceMutation(C12Api.post(`/organization/people/${encodeURIComponent(personId)}/group`, { groupId: groupId || null, version }), 'Đã chuyển nhóm và ghi lịch sử.');
+}
 
 const COLOR_PRESETS=['#2563eb','#0284c7','#0d9488','#16a34a','#d97706','#dc2626','#7c3aed','#4f46e5','#0891b2','#475569'];
 const PERSONAL_THEME_KEY='c12-personal-themes';
@@ -260,7 +248,10 @@ function themesDialog(){
       s.background=d.backgroundUrl;
     }
     savePersonalThemeSettings(s);
-    if (await done('Đã lưu chủ đề không gian làm việc')) applyPersonalTheme();
+    applyPersonalTheme();
+    closeOverlay();
+    render();
+    toast('Đã lưu chủ đề không gian làm việc');
   });
 
   $$('[data-color]').forEach(b=>b.onclick=()=>{
@@ -354,18 +345,22 @@ function notificationsDialog(tab='all'){
 
   $('#notifyAll').onclick=()=>notificationsDialog('all');
   $('#notifyUnread').onclick=()=>notificationsDialog('unread');
-  $('#notifyReadAll').onclick=async()=>{
-    const backup = M.clone(state);
-    all.forEach(n=>n.read=true);
-    if (!await persist()) { state = backup; }
-    notificationsDialog(tab);
-  };
-  $$('[data-notification-read]').forEach(b=>b.onclick=async()=>{
-    let n=all.find(n=>n.id===b.dataset.notificationRead);
-    if(n){const backup=M.clone(state); n.read=true; if(!await persist()) state=backup; notificationsDialog(tab)}
+  async function markRead(button, payload, onRefreshed) {
+    button.disabled = true;
+    try { await finishWorkspaceMutation(C12Api.post('/notifications/read', payload), '', onRefreshed); }
+    catch (error) { C12Api.report(error); }
+    finally { button.disabled = false; }
+  }
+  $('#notifyReadAll').onclick = event => markRead(event.currentTarget, { all: true }, () => notificationsDialog(tab));
+  $$('[data-notification-read]').forEach(button => {
+    button.onclick = () => markRead(button, { notificationIds: [button.dataset.notificationRead] }, () => notificationsDialog(tab));
   });
-  $$('[data-notification]').forEach(b=>b.onclick=async()=>{
-    let n=all.find(n=>n.id===b.dataset.notification);
-    if(n){const backup=M.clone(state); n.read=true; if(!await persist()) { state=backup; notificationsDialog(tab); return; } taskDrawer(n.taskId)}
+  $$('[data-notification]').forEach(button => {
+    button.onclick = () => {
+      const notification = all.find(item => item.id === button.dataset.notification);
+      if (!notification) return;
+      const open = () => notification.taskId ? taskDrawer(notification.taskId) : notificationsDialog(tab);
+      return notification.read ? open() : markRead(button, { notificationIds: [notification.id] }, open);
+    };
   });
 }

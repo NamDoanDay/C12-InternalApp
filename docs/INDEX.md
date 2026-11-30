@@ -8,11 +8,13 @@ Ngày rà soát: 27/11/2026. Đây là điểm vào duy nhất cho AI/IDE. Đọ
 4. [TECH_ARCHITECTURE.md](TECH_ARCHITECTURE.md) — cấu trúc SPA, backend modules, runtime/state và migrations.
 5. [FRONTEND_RULES.md](FRONTEND_RULES.md) — thiết kế, CSS/theme, layout và tương tác.
 6. [BACKEND_RULES.md](BACKEND_RULES.md) — stack, bảo mật, SQL, transaction, migrations và archive (API nghiệp vụ đang được kiểm chứng).
-7. [API_CONTRACT.md](API_CONTRACT.md) — REST, JWT, lỗi, Swagger và Socket.IO contract (các API auth, nghiệp vụ và notification đã có; một số schema/coverage còn thiếu).
+7. [API_CONTRACT.md](API_CONTRACT.md) — REST, JWT, lỗi, Swagger và Socket.IO contract (OpenAPI DTO/query/policy/error metadata đã có; structural tests chưa so field-by-field mọi runtime serializer).
 8. [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) — phase, checklist và điều kiện nghiệm thu.
 9. [DEPLOYMENT.md](DEPLOYMENT.md) — Compose, ports, secret bootstrap, volumes, run/stop/logs.
 10. [CONTEXT.md](CONTEXT.md) — thuật ngữ, phạm vi và cách xử lý mâu thuẫn.
 11. [PRD.md](PRD.md) — mục tiêu, phạm vi và các khoảng cách triển khai đã biết.
+12. [bug-log.md](bug-log.md) — các thiếu sót Phase 3–7 đã xác minh, owner/status và quy tắc retest.
+13. [testing-status.md](testing-status.md) — trạng thái PASS/FAIL/SKIP theo chức năng, bằng chứng theo lượt và bước chạy lại.
 
 ## Tra cứu theo chức năng
 
@@ -57,4 +59,4 @@ Chi tiết cách chạy SPA, lưu state và giới hạn bảo mật nằm trong
 
 ## Lưu ý sử dụng
 
-Frontend hiện vẫn là static SPA dùng mock workspace/localStorage; **chưa kết nối API**. Backend có MySQL schema/bootstrap, auth, CRUD các miền nghiệp vụ, notification API, resource XLSX, uploads và Socket.IO outbox. Backend integration suite đạt 9/9 trên MySQL 8.4 test container tạm không gắn volume; Swagger/OpenAPI còn thiếu coverage đầy đủ. Docker/Nginx và E2E chưa hoàn thành. Mục tiêu và trạng thái theo [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Không import workspace localStorage cũ vào database; script dọn schema một lần không chạy khi khởi động thường.
+Frontend là SPA có API client: auth/workspace load và nghiệp vụ chính gọi API; Socket.IO client deduplicates event IDs và defer refresh khi modal mở. localStorage chỉ giữ tùy chọn giao diện/theme, không phải nguồn workspace/session nghiệp vụ. Backend có MySQL schema/bootstrap, CRUD các miền nghiệp vụ, notifications, resource XLSX, uploads và Socket.IO outbox có lease/retry/dead-letter/admin diagnostics. OpenAPI có DTO/query/policy/error metadata nhưng test chủ yếu kiểm cấu trúc; còn một số luồng legacy/profile, draft/conflict coverage, event audience cases, automated E2E và Compose lifecycle. Trạng thái theo [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md); không dùng dữ liệu workspace localStorage cũ để seed DB.

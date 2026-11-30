@@ -1,16 +1,20 @@
 # Đặc tả chuẩn — C12 / P4 - T1 Internal App
 
-> Cập nhật 28/11/2026. Đây là nguồn nghiệp vụ chuẩn hiện hành. Hãy đọc cùng [INDEX.md](INDEX.md), [PERMISSIONS.md](PERMISSIONS.md), [TECH_ARCHITECTURE.md](TECH_ARCHITECTURE.md) và [FRONTEND_RULES.md](FRONTEND_RULES.md). Backend schema/bootstrap Phase 1 đã nghiệm thu; auth/account API Phase 2 đang triển khai; business API chưa hoàn tất. Quy tắc/contract/plan ở `BACKEND_RULES.md`, `API_CONTRACT.md`, `IMPLEMENTATION_PLAN.md`.
+> Cập nhật 28/11/2026. Đây là nguồn nghiệp vụ chuẩn hiện hành. Hãy đọc cùng [INDEX.md](INDEX.md), [PERMISSIONS.md](PERMISSIONS.md), [TECH_ARCHITECTURE.md](TECH_ARCHITECTURE.md) và [FRONTEND_RULES.md](FRONTEND_RULES.md). Source hiện tại đã có frontend API client, auth/workspace API, một phần mutation nghiệp vụ, MySQL và Socket.IO outbox. Đây không đồng nghĩa mọi endpoint, response schema, event delivery hoặc E2E đã hoàn thiện; các khoảng thiếu và bằng chứng nằm trong `API_CONTRACT.md`, `IMPLEMENTATION_PLAN.md` và `bug-log.md`.
 >
 > Quy ước: **Chuẩn đã chốt** là yêu cầu người dùng xác nhận; **Hiện trạng code** là hành vi đọc thấy trong phiên bản hiện tại; **Lệch/chưa hỗ trợ** ghi rõ phần không nên suy diễn thành đã triển khai. Khi hai phần khác nhau, giữ nguyên chuẩn và báo khoảng lệch.
 
 ## 1. Sản phẩm và phân hệ
 
-C12 / P4 - T1 Internal App là workspace nội bộ quản lý công việc, văn bản, tài nguyên, kiến thức và nhân sự. Giao diện dùng tiếng Việt, HTML, Tailwind CSS và JavaScript thuần. **Frontend hiện hành:** SPA chạy trên trình duyệt, state workspace lưu trong localStorage và chưa nối business API. Phase 1 đã thêm backend skeleton/health, migration runner và schema SQL, nhưng chưa kiểm chứng DB migrations; auth, business API, realtime, Docker Compose/Nginx chưa sẵn sàng. **Kiến trúc đích đã chốt:** Node.js/Express, MySQL 8.4, JWT, Socket.IO, Docker Compose/Nginx; chỉ tính là chức năng hiện hữu sau khi phase tương ứng được nghiệm thu.
+C12 / P4 - T1 Internal App là workspace nội bộ quản lý công việc, văn bản, tài nguyên, kiến thức và nhân sự. Giao diện dùng tiếng Việt, HTML, Tailwind CSS và JavaScript thuần. **Source hiện hành:** SPA nạp API client; đăng nhập/workspace và nhiều mutation đi qua Node.js/Express API, dữ liệu lưu MySQL, Socket.IO dùng cho realtime/outbox. `localStorage` còn dùng cho theme/preferences, không phải nguồn workspace/session nghiệp vụ. OpenAPI DTO/query/policy/error metadata và outbox relay reliability đã nghiệm thu theo Phase 3–4; một số màn legacy vẫn dùng adapter tuần tự. Browser E2E, kiểm thử UI form conflict/network, LIGHT/DARK responsive và Docker lifecycle/persistence chưa nghiệm thu đầy đủ. **Kiến trúc đã chốt** là Node.js/Express, MySQL 8.4, JWT, Socket.IO, Docker Compose/Nginx; trạng thái từng năng lực phải căn theo evidence trong [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md), không suy từ yêu cầu.
 
 Các view: Trang chính; For you (Công việc) gồm Quản lý công việc, Thống kê, Quản lý tài nguyên, Danh mục văn bản; Chuyên môn tổ gồm Kiến thức tổ và Cây sơ đồ tổ; Quản lý nhân sự dành cho admin. Header có tìm kiếm, chuyển LIGHT/DARK, chủ đề cá nhân, thông báo và tài khoản.
 
-### 1.1 Đăng nhập demo, phiên và thiết lập người dùng
+### 1.1 Đăng nhập và tài khoản
+
+**Source hiện tại:** đăng nhập và account lifecycle gọi auth/account API; session dùng token/cookie theo backend. Không chọn User demo tự động làm nguồn đăng nhập nghiệp vụ. Các gạch đầu dòng demo bên dưới mô tả prototype cũ, chỉ để nhận diện dữ liệu local legacy.
+
+**Lịch sử prototype local (không phải hành vi hiện hành):**
 
 - Lần chạy đầu, nếu chưa có `c12-local-session`, code chọn User demo `demo-u-g-HT` (hoặc user đầu tiên) và ghi ID đó vào localStorage; vì vậy lần đầu thường vào thẳng Trang chính dưới vai trò User mà không hiện form đăng nhập.
 - Form đăng nhập cục bộ tìm theo email hoặc tên hiển thị của User đã được duyệt. Dù có ô mật khẩu, hiện tại code không xác minh mật khẩu và không lưu mật khẩu. Checkbox “Ghi nhớ đăng nhập” chưa điều khiển hành vi phiên.
@@ -135,16 +139,16 @@ Hàng phụ lục chung được dùng chung theo số dòng của các Công v�
 
 - V7 lưu resource records riêng và hỗ trợ liên kết resource/task; quyền sửa resource xét admin, người tạo resource, hoặc người tạo/được giao ít nhất một task liên kết.
 - Bộ lọc “Được giao cho tôi” lọc resource có task liên kết đang giao cho user hiện tại.
-- Export XLSX hiện đã lấy các dòng phụ lục chung và riêng từ dữ liệu đang lọc, dựng nhóm header/cột con và merge ô định danh. Việc giống tuyệt đối bảng trên màn hình hoặc workbook tham chiếu chưa được xác nhận bằng đối chiếu trực quan trên Excel; không coi đó là lỗi đã kiểm thử hay bảo đảm tương thích in ấn.
-- Schema mặc định và schema động được lưu trong state phía trình duyệt (`resourceAppendixSchemas`); chưa có đồng bộ server hoặc bảo đảm phân quyền phía server.
-- Mặc định sáu cột cho Công văn mới được suy ra khi render; state schema riêng chỉ được lưu khi có thay đổi schema. Nếu người dùng xóa hết cột của một Công văn, schema rỗng được lưu và nhóm header bị ẩn. Đây là hành vi code hiện tại; cần quyết định nếu nghiệp vụ muốn luôn giữ ít nhất một cột mặc định.
+- API xuất XLSX theo các bộ lọc và quyền đang áp dụng. Workbook có tiêu đề hai tầng, nhóm cột theo Công văn, gộp các ô định danh và liên kết theo hàng, giữ riêng từng dòng phụ lục chung/riêng. Integration kiểm tra cấu trúc và giá trị ô bằng ExcelJS.
+- Schema mặc định và schema theo Công văn được lưu trong MySQL. SPA dựng bảng từ dữ liệu trả về và dùng API có kiểm tra quyền, phiên bản tài nguyên và phiên bản schema khi thay đổi cấu trúc cột.
+- Cột riêng của bảng hiện được lưu trên các tài nguyên người dùng có quyền chỉnh sửa. Thao tác này cần ít nhất một tài nguyên phù hợp để có nơi lưu cấu trúc.
 - Khi một văn bản đang được Resource/Task tham chiếu bị xóa, code lưu trữ thay vì hard-delete để giữ ID liên kết. Tuy vậy, bảng tài nguyên và bộ chọn chỉ lấy văn bản active; Công văn lưu trữ vì thế không còn nhóm appendix trong bảng/export dù liên kết và dữ liệu phụ lục vẫn còn trong state. Cần xác nhận có nên tiếp tục hiển thị nhóm archived/read-only để tránh dữ liệu bị khuất.
 
 ## 6. Lịch sử và liên kết Resource–Task
 
 Resource là bản ghi độc lập, không phải projection từ task. Mỗi resource lưu revision có actor, thời điểm, thao tác, trường thay đổi và snapshot dữ liệu. Task resource lưu `resourceId`/`resourceData`; resource lưu `taskIds`. Màn chi tiết resource ghép lịch sử resource và revisions của các task liên kết thành timeline, cho phép mở chi tiết task. Khi cập nhật resource, thông tin resource, file và custom fields được đồng bộ sang task loại Quản lý tài nguyên liên kết và ghi revision task nếu nội dung dùng chung thay đổi. Khi bỏ liên kết/xóa resource, task được giữ lại; liên kết bị gỡ và task có revision ghi nhận việc đó.
 
-Khi tạo resource kèm task, thao tác được thực hiện cùng một lần lưu ở state phía client; nếu gặp lỗi, state được phục hồi từ snapshot trước lưu. Lịch sử và liên kết chỉ tồn tại trong storage trình duyệt. Không có transaction database/server.
+Trong chế độ API, khi tạo mới hoặc cập nhật resource với tùy chọn “Tạo kèm công việc”, MySQL lưu thay đổi resource, task mới, các liên kết và lịch sử trong cùng một transaction. Nếu khởi tạo task thất bại, transaction rollback. Khi sửa resource và tạo thêm task, các task đã liên kết tiếp tục được giữ theo lựa chọn hiện tại của form.
 
 ## 7. Cây sơ đồ tổ
 
@@ -186,17 +190,17 @@ Thống kê task tính summary theo task user được xem và áp dụng bộ l
 
 Ma trận chi tiết tại [PERMISSIONS.md](PERMISSIONS.md). Quy tắc cốt lõi: admin xem/sửa toàn cục; người tạo/assignee xem task; user thuộc nhóm quản lý hoặc nhóm assignee có thể xem task nhưng chỉ xem. User chỉ được chỉnh sửa các trường task theo vai trò đã nêu; admin hoặc người tạo được đổi due date. Nhóm chỉ lọc picker, không assign tự động.
 
-**Hiện trạng:** role và quyền được mô phỏng phía client để hỗ trợ demo. Người dùng có thể sửa state hoặc đổi role qua công cụ trình duyệt; đây không phải ranh giới bảo mật. Không lưu mật khẩu máy chủ hoặc JWT.
+**Hiện trạng:** API xác thực JWT và áp dụng quyền phía server theo account/domain data; frontend cũng có các kiểm tra hiển thị nhưng không phải ranh giới bảo mật. Cấu hình chi tiết hiện hành và giới hạn theo endpoint được ghi trong [PERMISSIONS.md](PERMISSIONS.md), [API_CONTRACT.md](API_CONTRACT.md) và bug log.
 
-**Kiến trúc đích:** mọi quyền trên API được server kiểm tra từ JWT và dữ liệu DB; không nhận role/actor từ payload để ủy quyền. Catalog/Knowledge ghi chỉ dành admin. Dùng archive/deactivate thay xóa vật lý; giữ nguyên mọi quan hệ nghiệp vụ, lịch sử và FK. Archived record mặc định không dùng cho liên kết mới nhưng vẫn xem được trong lịch sử/chi tiết; admin có thể khôi phục. Xem [BACKEND_RULES.md](BACKEND_RULES.md) và [API_CONTRACT.md](API_CONTRACT.md); đây là mục tiêu chưa triển khai.
+**Quy tắc đã chốt:** mọi quyền trên API phải được server kiểm tra từ JWT và dữ liệu DB; không nhận role/actor từ payload để ủy quyền. Catalog/Knowledge ghi chỉ dành admin. Dùng archive/deactivate thay xóa vật lý; giữ nguyên mọi quan hệ nghiệp vụ, lịch sử và FK. Archived record mặc định không dùng cho liên kết mới nhưng vẫn xem được trong lịch sử/chi tiết; admin có thể khôi phục. Backend đã có một phần các quy tắc này; endpoint coverage chưa được xem là đầy đủ cho tới khi hoàn tất OpenAPI/permission matrix và nghiệm thu, xem [API_CONTRACT.md](API_CONTRACT.md) và [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 ## 13. Dữ liệu, migrations và giới hạn
 
-Workspace hiện lưu trong localStorage `c12-workspace-v7`, session demo trong `c12-local-session`; theme/palette cũng lưu cục bộ. `demo-workspace.js` cung cấp seed ban đầu cho workspace trống, còn `seedTaskDemo()` và `migrateResourceColumnsV7()` có các bước augmentation/chuẩn hóa một lần theo version khi khởi chạy/mở view liên quan. Không có MySQL migration, JWT hoặc Socket.IO trong source hiện hành. Full-stack DB được khởi tạo từ schema trống với một admin duy nhất, không seed mock business data; dữ liệu localStorage cũ không import. Từ sau khởi tạo, migration bảo toàn dữ liệu. XLSX/Mammoth hiện phụ thuộc CDN; tính năng phụ thuộc thư viện phải hiển thị lỗi rõ nếu thiếu. Xem plan phase tại [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+**Lịch sử prototype local:** `c12-workspace-v7`, `c12-local-session`, `demo-workspace.js`, `seedTaskDemo()` và `migrateResourceColumnsV7()` thuộc luồng demo cũ; không mô tả chúng là nguồn workspace/session của source hiện tại. Theme/palette vẫn lưu cục bộ. **Source full-stack hiện tại:** MySQL migration/bootstrap, JWT và Socket.IO đã có; DB bootstrap không seed mock business rows. Frontend không import workspace localStorage cũ. XLSX/Mammoth có phụ thuộc thư viện; thiếu thư viện phải được báo rõ. Một số luồng frontend legacy vẫn đi qua save adapter, và các hạn chế kiểm thử/API còn mở được theo dõi tại [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) và [bug-log.md](bug-log.md).
 
-**Rủi ro dữ liệu đã biết:** augmentation `seedTaskDemo()` thay các resource có ID demo trùng `demo-resource-{mã nhóm}` bằng fixture mới, ngoài việc thêm dữ liệu demo khác. Migration V7 cũng dọn schema/record demo cũ và giảm mật độ một phần dữ liệu nhu cầu địa phương theo điều kiện nhận diện thay đổi. Vì vậy mở workspace cũ chưa có `demoSeedVersion >= 2` có thể thay đổi state cục bộ; đây không chỉ là seed khi kho trống. Sao lưu dữ liệu trước khi mở phiên bản code có migration nếu cần giữ mọi chỉnh sửa demo. Không tự xóa/reset localStorage để khắc phục lỗi và không giả định các migration hiện tại có rollback.
+**Rủi ro dữ liệu legacy:** augmentation `seedTaskDemo()` từng thay fixture trong workspace local demo; Migration V7 từng chuẩn hóa và điều chỉnh bộ resource demo theo điều kiện nhận diện. Đây là rủi ro của prototype local khi mở dữ liệu cũ, không phải startup hiện tại của MySQL. Không nhập workspace local cũ vào DB tự động. Migration SQL hiện tại là append-only/versioned theo backend rules; không giả định mọi migration có rollback tự động.
 
-Không tự import hoặc xóa các localStorage key legacy. Các khóa tùy chọn giao diện hiện có: `c12-dark` (LIGHT/DARK), `c12-text-palette` (preset hoặc màu chữ tùy chọn), `c12-style` (dataset theme); màu accent/nền cá nhân lưu trong `state.themeByUser[session]` cùng workspace. Nền cá nhân nhận gradient, URL HTTPS hoặc ảnh tải lên tối đa 2 MB. Reset seed thay workspace qua UI sau xác nhận, không phải thao tác database.
+Không dùng các key workspace/session local legacy làm nguồn dữ liệu; không tự xóa key ngoài phạm vi ứng dụng. Tùy chọn giao diện local hiện có gồm LIGHT/DARK, palette chữ và theme. Các key prototype cũ như `c12-workspace-v7`/`c12-local-session` có thể còn trong trình duyệt nhưng frontend API hiện tại không import chúng. Reset seed UI chỉ thuộc prototype, không phải thao tác database.
 
 ### Điểm cần xác nhận khi thay đổi nghiệp vụ
 

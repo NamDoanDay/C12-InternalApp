@@ -1,8 +1,8 @@
 # Ma trận quyền
 
-Cập nhật 27/11/2026. Chuẩn nghiệp vụ tại [SPEC.md](SPEC.md). App demo có hai role UI: `admin` và `user`; chức danh Person không tạo thêm role. Bảng dưới mô tả hành vi/ý định giao diện, không phải kiểm soát bảo mật.
+Cập nhật 28/11/2026. Chuẩn nghiệp vụ tại [SPEC.md](SPEC.md). Backend hiện xác thực tài khoản/role bằng JWT và áp dụng authorization ở API; frontend cũng ẩn/hiện thao tác tương ứng nhưng chỉ là lớp UX. Bảng dưới mô tả chuẩn đã chốt; coverage endpoint cần đối chiếu phần trạng thái bên dưới.
 
-**Mục tiêu đã chốt, chưa triển khai:** cùng ma trận sẽ được kiểm tra tại mọi API; role/actor chỉ lấy từ JWT. Các mục archived giữ liên kết và lịch sử; User inactive không đăng nhập/nhận phân công mới. Xem [BACKEND_RULES.md](BACKEND_RULES.md) và [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+**Quy tắc đã chốt:** cùng ma trận phải được kiểm tra tại mọi API; role/actor chỉ lấy từ JWT. Các mục archived giữ liên kết và lịch sử; User inactive không đăng nhập/nhận phân công mới. Endpoint coverage còn được bổ sung/kiểm chứng; xem [BACKEND_RULES.md](BACKEND_RULES.md) và [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 | Hành động | Admin | User tạo task | User được giao (không tạo) | User chỉ xem qua nhóm |
 |---|---|---|---|---|
@@ -17,36 +17,36 @@ Cập nhật 27/11/2026. Chuẩn nghiệp vụ tại [SPEC.md](SPEC.md). App dem
 | Xóa task | Có | Task mình tạo | Không | Không |
 | Sửa Resource | Toàn bộ | Nếu là người tạo Resource, hoặc người tạo/assignee của ít nhất một task liên kết | Nếu là người tạo Resource, hoặc người tạo/assignee của ít nhất một task liên kết | Không chỉ từ quyền xem task theo nhóm |
 | Quản lý nhóm, nhân sự, tài khoản/duyệt | Có | Không | Không | Không |
+| Sửa tên hiển thị/email tài khoản hiện tại | Có (hồ sơ của mình) | Có (hồ sơ của mình) | Có (hồ sơ của mình) | Có (hồ sơ của mình) |
 | Đọc/đánh dấu notification | Notification của chính mình | Notification của chính mình | Notification của chính mình | Notification của chính mình |
 
 ### Danh mục văn bản và Kiến thức tổ
 
-| Hành động | Hiện trạng UI |
+| Hành động | Chuẩn nghiệp vụ / ghi chú hiện trạng |
 |---|---|
-| Xem/tìm văn bản và kiến thức | Không có kiểm tra role nhất quán tại mọi view; dữ liệu được đọc từ state client |
+| Xem/tìm văn bản và kiến thức | Frontend tải dữ liệu qua API vào state hiển thị; quyền API được kiểm tra server-side. Cần đối chiếu từng route/coverage tại API contract và bug log |
 | Thêm/sửa/xóa văn bản hoặc kiến thức | Một số handler không kiểm tra `admin()`; user thường có thể thao tác nếu đi tới điều khiển tương ứng |
 
-Đây là mô tả hành vi code, chưa phải quyết định phân quyền đã xác nhận. Không tự coi CRUD các phân hệ này là chỉ dành cho admin, cũng không mở rộng quy tắc quyền task sang catalog/knowledge. Cần chốt riêng nếu muốn ma trận nghiệp vụ chính thức.
+Quyền CRUD catalog/knowledge không được suy rộng từ quyền task; đối chiếu endpoint hiện hành trong API contract và phase evidence. Nếu code hiện tại lệch quyền đã chốt, ghi thành bug và không biến hành vi cũ trong UI thành quy tắc chuẩn.
 
-Resource hiện được hiển thị trong bảng/chi tiết cho mọi role UI; filter “Được giao cho tôi” chỉ giới hạn bản ghi có task liên kết đang assign cho session. Nút sửa/xóa Resource, edit ô, quản lý liên kết và thao tác schema được kiểm tra riêng bằng `canEditResourceV7()`; admin luôn được sửa, user cần là creator resource hoặc creator/assignee của task liên kết. Đây vẫn chỉ là kiểm tra phía client.
+Resource hiện được tải qua API; filter “Được giao cho tôi” giới hạn bản ghi có task liên kết đang assign cho user hiện tại. Frontend dùng `canEditResourceV7()` để điều khiển UX; server authorization là ranh giới thực tế và cần coverage test theo endpoint.
 
 Quyền xem task theo chuẩn: admin OR creator OR assignee OR user thuộc nhóm quản lý task OR user thuộc nhóm hiện tại của một assignee. Chỉ xem qua nhóm không cấp quyền sửa. Mọi search, count, export, notification và drawer phải áp dụng cùng phạm vi xem.
 
 ## Phân hệ danh mục và kiến thức
 
-Yêu cầu trước đây cho phép CRUD danh mục và kiến thức; trong code thao tác CRUD hiện không nhất thiết phân biệt admin/user. Nếu cần thay đổi quyền này, yêu cầu cần được chốt lại; không tự nâng quyền dựa vào chức vụ graph.
+Các quyết định quyền đã xác nhận được ghi ở ma trận trên. Một số thao tác frontend legacy có thể không nhất quán; quyền backend/route phải là nguồn enforce, và sai lệch đã xác minh cần được ghi trong `bug-log.md`.
 
 ## Hiện trạng triển khai
 
-- Không có API hoặc backend. Việc đăng nhập User demo/Admin demo chỉ đổi role trong trình duyệt.
-- Lần chạy đầu có thể tự tạo session User demo. Form đăng nhập không xác minh mật khẩu; form đăng ký không lưu password; checkbox ghi nhớ đăng nhập chưa điều khiển session.
-- Kiểm tra quyền trong UI có thể bị vượt qua bằng cách sửa state/client; không dùng để bảo vệ thông tin thật.
-- Không có kiểm soát truy cập database hoặc đồng bộ phiên giữa các thiết bị.
+- Auth và các API miền hiện đã có; quyền phải dựa trên JWT và dữ liệu backend. Không dùng role được gửi trong payload để authorize.
+- Một số thao tác frontend legacy/adapter còn cần kiểm thử xuyên suốt; xem `docs/bug-log.md` và phase 5–6 trong implementation plan.
+- Không kết luận coverage quyền hoàn chỉnh chỉ từ kiểm tra UI; integration coverage và OpenAPI authorization metadata còn là đầu việc.
 
-## Quyền sau khi chuyển sang backend (mục tiêu)
+## Quyền backend và phần còn nghiệm thu
 
 - User thường chỉ đọc/ghi theo ma trận phía trên; catalog/knowledge chỉ admin được tạo/sửa/archive. Admin tạo User hoặc duyệt đăng ký.
 - Mọi thao tác archive/restore được authorize server-side và audit; archive không xóa FK/link table, revision hay lịch sử. Không có hard-delete/purge trong phiên bản đầu.
 - Resource view hiện vẫn toàn bộ role; sửa Resource theo creator resource hoặc creator/assignee của ít nhất một task liên kết; API phải áp cùng điều kiện.
 - Socket.IO audience dùng cùng policy; client không tự join group/user room. Event không thay thế quyền API.
-- Đây là mục tiêu cần nghiệm thu theo Phase 2–4, không áp dụng cho source hiện tại cho tới khi backend được triển khai.
+- Các nguyên tắc này đã được triển khai một phần trong backend; không tuyên bố coverage toàn diện cho tới khi permission matrix theo endpoint và kiểm thử Phase 3–6 được hoàn tất.

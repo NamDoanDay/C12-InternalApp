@@ -101,11 +101,11 @@ Không đổi schema/migration, seed data, quyền hoặc nghiệp vụ trong ta
 
 Không tự chạy test/build trừ khi user yêu cầu. Khi được yêu cầu validate UI, kiểm tra LIGHT/DARK, sidebar open/collapsed, màn nhỏ, modal mở/đóng, filter rỗng/đầy và nội dung dài. Phân biệt kiểm tra tĩnh code với kiểm tra trực quan trình duyệt.
 
-## 10. Tích hợp API (mục tiêu đã chốt, chưa triển khai)
+## 10. Tích hợp API (trạng thái source và quy tắc)
 
-- Nghiệp vụ và phiên xác thực không lưu trong localStorage. Access JWT chỉ ở memory; refresh dùng cookie `HttpOnly` theo [API_CONTRACT.md](API_CONTRACT.md). Theme/palette/background preference tiếp tục lưu cục bộ.
-- API client tập trung xử lý JSON/error envelope; không tạo fetch/headers/refresh logic riêng cho từng view. Network failure được phân biệt với Backend/Database error.
+- SPA V7 gọi API qua `frontend/js/core/api-client.js`. Auth, workspace và các luồng ghi nghiệp vụ đang dùng gọi API chuyên biệt. Các helper adapter còn phục vụ nhánh tương thích prototype. Theme, màu chữ và nền tiếp tục lưu trên trình duyệt.
+- API client tập trung phần lớn JSON/error handling; khi thêm luồng mới tái dùng client hiện có, không nhân bản fetch/headers/refresh logic ở view. Network failure cần phân biệt với Backend/Database error.
 - Backend field errors hiển thị cạnh control; lỗi runtime báo rõ “Frontend”; API errors giữ `code`, `message`, `scope` và request ID dễ sao chép.
-- Realtime event là tín hiệu refetch qua API, không phải nguồn dữ liệu tin cậy. Khi nhận event, không ghi đè nội dung form đang nhập hoặc đóng modal/drawer; dùng version/conflict flow.
+- Realtime event là tín hiệu tải lại dữ liệu qua API. Client hoãn tải lại khi modal mở và bỏ snapshot đến muộn nếu người dùng đã mở form. Các ca Task/Resource với stale version và Socket.IO thật đã được kiểm tra, xem [testing-status.md](testing-status.md).
 - Loading, empty, unauthorized, archived và retry states phải giữ cùng layout/surface hiện hữu; archived links được hiển thị trong lịch sử/chi tiết nhưng không cho gán mới.
-- Chưa tuyên bố API integration đã có trong source cho tới khi Phase 5 của [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) được nghiệm thu.
+- Theo dõi trạng thái tích hợp và phạm vi nghiệm thu tại [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).

@@ -4,6 +4,9 @@
 
 Luôn ghi rõ đâu là hành vi code hiện tại, đâu là mục tiêu đã được chốt. Không mô tả tính năng trong plan như đã triển khai. Sau mỗi phase, cập nhật checklist và bằng chứng trong plan. Giữ UI tiếng Việt và phong cách Floating Glassmorphism tối giản.
 
+Đọc [docs/testing-status.md](docs/testing-status.md) trước khi kiểm thử. Tra cứu ca theo mã và trạng thái PASS/FAIL/SKIP, ghi bằng chứng lượt mới và giữ lịch sử khi chạy lại.
+Sau mỗi lượt, thực hiện quy trình trong tài liệu đó trước khi dọn file test. Chỉ xóa file khi mọi ca trong file đã PASS, đã ghi bằng chứng và đã kiểm tra các tham chiếu liên quan.
+
 Người dùng đã yêu cầu chuyển sang Node.js/Express + MySQL 8.4 + Socket.IO + Docker/Nginx. Phase tài liệu được thực hiện trước; chỉ bắt đầu code theo phase sau khi plan ghi nhận phase đó đủ điều kiện. Trong lần chuyển frontend, không dùng/import `c12-workspace-v7` hoặc `c12-local-session` làm nguồn nghiệp vụ/phiên; giữ tùy chọn giao diện cục bộ đã chốt và không xóa các key ngoài ứng dụng.
 
 Các lệnh/test đã được yêu cầu trong plan full-stack; chỉ chạy test/build thuộc phase đang làm và dùng database/volume test tách biệt. Không chạy reset schema/database trong startup thông thường. Dọn mock data được cho phép duy nhất trong schema `c12_internalapp`, theo thao tác riêng có kiểm tra target; không đụng schema khác. Không tự mở rộng destructive scope.
@@ -11,7 +14,7 @@ Các lệnh/test đã được yêu cầu trong plan full-stack; chỉ chạy te
 ## Trạng thái source hiện tại
 
 - `frontend/index.html` là entry SPA HTML/CSS/JavaScript thuần. Root `index.html` là preview tài liệu.
-- Frontend hiện vẫn lưu workspace/demo state vào localStorage; chưa có API client hoặc business API.
-- Backend đã có MySQL migrations/bootstrap, auth/account lifecycle, API CRUD cho task/resource/document/organization/knowledge/files/notifications, XLSX resource export và Socket.IO outbox relay. Integration suite 9/9 trên MySQL test riêng. Swagger coverage chưa đầy đủ; frontend vẫn localStorage/demo; Docker/Nginx đã có cấu hình nhưng cần E2E nghiệm thu. Theo dõi tiến độ trong `docs/IMPLEMENTATION_PLAN.md`.
+- Frontend đã tải `frontend/js/core/api-client.js` từ `frontend/index.html`; đăng nhập và tải workspace qua API trong `frontend/js/features/drawers.js`; các luồng ghi gọi API từ adapter `persistWorkspace` và các module task/resource/document. Socket.IO client kết nối qua API client và các view trì hoãn refresh khi có modal/draft đang mở. localStorage còn dùng cho theme, màu chữ và tùy chọn giao diện; không dùng workspace/session cũ làm nguồn nghiệp vụ.
+- Backend có MySQL migrations/bootstrap, auth/account lifecycle, REST, XLSX và Socket.IO outbox. Các luồng nghiệp vụ đang dùng trên SPA V7 ghi qua API chuyên biệt. Kết quả OpenAPI, MySQL, Playwright, Docker lifecycle và PowerShell restore được theo dõi trong [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) và [docs/testing-status.md](docs/testing-status.md).
 - Kiến trúc mục tiêu và phase được ghi trong `docs/`; phân biệt skeleton hiện có với chức năng đầy đủ đã nghiệm thu.
-- `frontend/js/data/demo-workspace.js` là seed cho phiên bản local hiện tại; khi chuyển API, không seed mock business rows vào database.
+- `frontend/js/data/demo-workspace.js` là dữ liệu demo còn trong source; API mode không dùng file này làm nguồn nghiệp vụ hoặc ghi mock business rows vào database.

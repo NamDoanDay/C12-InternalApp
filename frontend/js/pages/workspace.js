@@ -11,7 +11,6 @@ const originalRender = render,
   originalAction = action,
   originalSave = save,
   workspaceBaseBind = bind,
-  originalPersonForm = personForm,
   originalImportForm = importForm;
 
 // Multi-select task filters: OR within same filter, AND across different filters
@@ -846,12 +845,9 @@ function bindWorkspace() {
     e.ondragover = ev => { if (admin()) ev.preventDefault() };
     e.ondrop = async ev => {
       ev.preventDefault();
-      const backup = M.clone(state);
       try {
-        M.movePerson(state, me(), ev.dataTransfer.getData('text/plain'), e.dataset.groupDrop);
-        if (!await persist()) { state = backup; return; }
-        render(); toast('Đã chuyển nhóm và cập nhật task');
-      } catch (err) { toast(err.message) }
+        await movePersonToGroup(ev.dataTransfer.getData('text/plain'), e.dataset.groupDrop);
+      } catch (error) { C12Api.report(error); }
     };
   });
   $$('[data-group-edit]').forEach(e => e.onclick = () => groupForm(e.dataset.groupEdit));

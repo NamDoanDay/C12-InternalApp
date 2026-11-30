@@ -69,7 +69,7 @@ let session = '',
 const save = async () => {
   if (!window.C12Api?.authenticated) { toast('Đăng nhập lại để lưu thay đổi.'); return false; }
   try { state = await C12Api.persistWorkspace(state); render(); return true; }
-  catch (error) { C12Api.report(error); try { state = await C12Api.loadWorkspace(); render(); } catch {} return false; }
+  catch (error) { C12Api.report(error); return false; }
 };
 
 const me = () => state.users.find(u => u.id === session) || null;

@@ -48,7 +48,7 @@ export function createAuthRouter({ pool, config }) {
   router.put('/password', authenticate, async (req, res, next) => {
     try {
       const input = passwordSchema.parse(req.body);
-      await service.changePassword(req.auth.userId, input.currentPassword, input.newPassword);
+      await service.changePassword(req.auth.userId, input.currentPassword, input.newPassword, req.id);
       clearCookies(res, config);
       res.json({ data: { passwordChanged: true, reauthenticationRequired: true } });
     } catch (error) { next(validationError(error)); }
@@ -61,13 +61,14 @@ function setCookies(res, session, config) {
   const secure = config.COOKIE_SECURE === 'true' ? '; Secure' : '';
   const maxAge = Math.max(0, session.expiresAt.getTime() - Date.now());
   res.append('Set-Cookie', `refresh_token=${session.refreshToken}; Path=/api/v1/auth; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(maxAge / 1000)}${secure}`);
-  res.append('Set-Cookie', `csrf_token=${session.csrfToken}; Path=/api/v1/auth; SameSite=Strict; Max-Age=${Math.floor(maxAge / 1000)}${secure}`);
+  // The SPA reads this token from document.cookie at `/`; keep the refresh token path-restricted.
+  res.append('Set-Cookie', `csrf_token=${session.csrfToken}; Path=/; SameSite=Strict; Max-Age=${Math.floor(maxAge / 1000)}${secure}`);
 }
 
 function clearCookies(res, config) {
   const secure = config.COOKIE_SECURE === 'true' ? '; Secure' : '';
   res.append('Set-Cookie', `refresh_token=; Path=/api/v1/auth; HttpOnly; SameSite=Strict; Max-Age=0${secure}`);
-  res.append('Set-Cookie', `csrf_token=; Path=/api/v1/auth; SameSite=Strict; Max-Age=0${secure}`);
+  res.append('Set-Cookie', `csrf_token=; Path=/; SameSite=Strict; Max-Age=0${secure}`);
 }
 
 function readCookies(req) {

@@ -1,6 +1,6 @@
 # Quy tắc Backend và MySQL
 
-Trạng thái: **quy tắc mục tiêu đã được xác nhận; Phase 1 nghiệm thu MySQL, Phase 2 auth/account API đang thực hiện; business API chưa hoàn tất**. Cập nhật 28/11/2026. Đọc cùng [API_CONTRACT.md](API_CONTRACT.md), [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md), [SPEC.md](SPEC.md) và [PERMISSIONS.md](PERMISSIONS.md).
+Trạng thái ngày 29/11/2026. Backend/API Phase 1–4 đã hoàn tất theo checklist. Integration trên MySQL 8.4 đạt 25/25, gồm 6 kiểm thử cấu trúc OpenAPI. Phase 7 đã qua kiểm chứng triển khai trên QA biệt lập. Theo dõi các mutation legacy và phạm vi E2E tại [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Đọc cùng [API_CONTRACT.md](API_CONTRACT.md), [SPEC.md](SPEC.md) và [PERMISSIONS.md](PERMISSIONS.md).
 
 ## 1. Stack và cấu trúc
 

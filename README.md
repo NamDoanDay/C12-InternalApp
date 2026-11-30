@@ -39,6 +39,6 @@ Tailwind CLI root: `npm run build:css` hoặc `npm run watch:css`. Chi tiết ru
 
 ## Phạm vi và giới hạn
 
-Frontend đang chuyển workspace và xác thực sang API. Dữ liệu nghiệp vụ lấy từ MySQL; không nhập dữ liệu localStorage cũ. localStorage chỉ giữ tùy chọn giao diện như theme/palette. Một số màn legacy vẫn dùng save adapter và cần nghiệm thu đầy đủ trước khi coi migration hoàn tất; xem trạng thái, bằng chứng kiểm thử và phần còn thiếu tại [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
+Frontend hiện tải workspace/auth qua API và có nhiều mutation nghiệp vụ gọi API; dữ liệu nghiệp vụ lấy từ MySQL, không nhập localStorage cũ. localStorage giữ tùy chọn giao diện như theme/palette. Một số màn legacy còn dùng save adapter tuần tự và chưa nghiệm thu đầy đủ; xem trạng thái, bằng chứng kiểm thử và phần còn thiếu tại [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) và [docs/bug-log.md](docs/bug-log.md).
 
 Tài liệu phân biệt nghiệp vụ đã xác nhận với hành vi code hiện tại. Khi code chưa đáp ứng chuẩn, khoảng lệch được ghi rõ trong SPEC/PRD; không coi yêu cầu là tính năng đã hoàn thành. Xem [docs/INDEX.md](docs/INDEX.md) để tìm tài liệu.

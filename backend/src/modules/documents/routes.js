@@ -13,6 +13,8 @@ const documentInput = z.object({
   effectiveDate: z.string().date().nullable().optional(), issuingAgency: optionalText(255), summary: optionalText(5000), note: optionalText(5000),
   fileIds: z.array(z.string().uuid()).max(100).default([])
 }).strict();
+export const quickAssetDocumentInput = documentInput.omit({ documentType: true, effectiveDate: true });
+const assetDocumentType = 'Văn bản cấp tài nguyên';
 
 export function createDocumentsRouter({ pool }) {
   const router = Router();
@@ -71,21 +73,10 @@ export function createDocumentsRouter({ pool }) {
     const connection = await pool.getConnection();
     try {
       const input = parse(documentInput, req.body);
-      const id = randomUUID();
       await connection.beginTransaction();
       const existing = await findDuplicate(connection, input);
       if (existing) throw new AppError(409, 'DUPLICATE_DOCUMENT', 'Văn bản cùng loại và số đã tồn tại.', 'Backend', [{ id: existing.id }]);
-      await connection.execute(
-        `INSERT INTO documents (id, document_type, document_number, normalized_number, issue_date, effective_date, issuing_agency, summary, note, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, input.documentType, blankNull(input.documentNumber), normalizeDocumentNumber(input.documentNumber), input.issueDate || null,
-          input.effectiveDate || null, blankNull(input.issuingAgency), blankNull(input.summary), blankNull(input.note), req.auth.userId]
-      );
-      await replaceDocumentFiles(connection, id, [], input.fileIds, req.auth.userId);
-      if (input.documentType === 'Công văn') await ensureDefaultAppendixSchema(connection, id, input.documentNumber, req.auth.userId);
-      await recordRevision(connection, { entityType: 'document', entityId: id, actorId: req.auth.userId, action: 'created', changes: Object.keys(input), snapshot: input });
-      const recipients = await activeUserIds(connection);
-      await enqueueOutbox(connection, { eventType: 'document.created', aggregateType: 'document', aggregateId: id, version: 1, payload: { id }, requestId: req.id, recipients });
+      const id = await insertDocument(connection, input, req.auth.userId, req.id);
       await connection.commit();
       res.status(201).json({ data: { id, ...input, version: 1 } });
     } catch (error) { await connection.rollback(); next(mapDatabaseConflict(error) || validationError(error)); }
@@ -145,6 +136,45 @@ export function createDocumentsRouter({ pool }) {
   router.post('/:id/archive', requireAdmin, archiveDocument(pool, true));
   router.post('/:id/restore', requireAdmin, archiveDocument(pool, false));
   return router;
+}
+
+async function insertDocument(connection, input, actorId, requestId) {
+  const id = randomUUID();
+  await connection.execute(
+    `INSERT INTO documents (id, document_type, document_number, normalized_number, issue_date, effective_date, issuing_agency, summary, note, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, input.documentType, blankNull(input.documentNumber), normalizeDocumentNumber(input.documentNumber), input.issueDate || null,
+      input.effectiveDate || null, blankNull(input.issuingAgency), blankNull(input.summary), blankNull(input.note), actorId]
+  );
+  await replaceDocumentFiles(connection, id, [], input.fileIds, actorId);
+  if (input.documentType === 'Công văn') await ensureDefaultAppendixSchema(connection, id, input.documentNumber, actorId);
+  await recordRevision(connection, { entityType: 'document', entityId: id, actorId, action: 'created', changes: Object.keys(input), snapshot: input });
+  await enqueueOutbox(connection, { eventType: 'document.created', aggregateType: 'document', aggregateId: id, version: 1, payload: { id }, requestId, recipients: await activeUserIds(connection) });
+  return id;
+}
+
+export async function resolveQuickAssetDocument(connection, input, auth, requestId) {
+  const number = normalizeDocumentNumber(input.documentNumber);
+  const [[existing]] = number ? await connection.execute(
+    'SELECT id, version, archived_at FROM documents WHERE document_type = ? AND normalized_number = ? FOR UPDATE',
+    [assetDocumentType, number]
+  ) : [[]];
+  if (existing?.archived_at) throw new AppError(409, 'DUPLICATE_DOCUMENT', 'Văn bản cấp tài nguyên cùng số đã được lưu trữ.');
+  if (!existing) {
+    if (auth.role !== 'admin') throw new AppError(403, 'FORBIDDEN', 'Chỉ quản trị viên được tạo văn bản trong danh mục.');
+    return insertDocument(connection, { ...input, documentType: assetDocumentType }, auth.userId, requestId);
+  }
+  if (!input.fileIds.length) return existing.id;
+  const [oldFiles] = await connection.execute('SELECT file_id FROM document_file_links WHERE document_id = ? AND ended_at IS NULL', [existing.id]);
+  const currentIds = oldFiles.map(row => row.file_id);
+  const fileIds = [...new Set([...currentIds, ...input.fileIds])];
+  if (fileIds.length === currentIds.length) return existing.id;
+  if (auth.role !== 'admin') throw new AppError(403, 'FORBIDDEN', 'Chỉ quản trị viên được thay đổi tệp của văn bản trong danh mục.');
+  await replaceDocumentFiles(connection, existing.id, currentIds, fileIds, auth.userId);
+  await connection.execute('UPDATE documents SET version = version + 1, updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?', [existing.id]);
+  await recordRevision(connection, { entityType: 'document', entityId: existing.id, actorId: auth.userId, action: 'updated', changes: ['fileIds'], snapshot: { fileIds } });
+  await enqueueOutbox(connection, { eventType: 'document.updated', aggregateType: 'document', aggregateId: existing.id, version: Number(existing.version) + 1, payload: { id: existing.id }, requestId, recipients: await activeUserIds(connection) });
+  return existing.id;
 }
 
 function archiveDocument(pool, archived) {

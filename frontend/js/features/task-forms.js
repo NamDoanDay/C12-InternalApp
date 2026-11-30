@@ -1,8 +1,18 @@
 'use strict';
 let taskDraftFiles = {}, taskDraftDocuments = {};
+let taskSaveInFlight = false, taskSaveOutcomeUncertain = false, taskSaveNeedsReload = false;
 function stageTaskDocument(kind,id,patch){const key=kind+':'+id;taskDraftDocuments[key]={kind,id,...taskDraftDocuments[key],...patch};}
 function taskDocument(kind,id){return {...docBy(kind,id),...taskDraftDocuments[kind+':'+id]};}
 function commitTaskAttachments(){state.files||={};Object.assign(state.files,taskDraftFiles);for(const patch of Object.values(taskDraftDocuments)){const {kind,id,...values}=patch;Object.assign(docBy(kind,id),values)}taskDraftFiles={};taskDraftDocuments={};}
+function completeTaskFormSave(message) {
+  formTask = null;
+  $('#overlay').innerHTML = '';
+  setModalScrollLock(false);
+  page = 'tasks';
+  render();
+  flushPendingRealtimeRefresh();
+  toast(message);
+}
 
 function emptyTask() {
   let userGroup = M.personGroup(state, session) || (state.taskGroups[0]?.id || 'g-HT');
@@ -260,25 +270,50 @@ function renderTaskForm() {
   </div>`;
 
   let form = $('#taskEditorForm');
+  const formError = $('#taskError', form);
   let capture = () => captureTaskForm();
   form.oninput = capture;
   form.onchange = capture;
 
   form.onsubmit = async e => {
     e.preventDefault();
+    if (taskSaveInFlight) return;
     capture();
+    if (taskSaveOutcomeUncertain) {
+      formError.textContent = 'Kết quả lần lưu trước chưa xác định do mất kết nối. Bản nháp đang được giữ; hãy tải lại workspace để kiểm tra trước khi thử lại.';
+      return;
+    }
+    if (taskSaveNeedsReload) {
+      formError.textContent = 'Công việc đã được lưu trên máy chủ nhưng chưa tải lại được dữ liệu. Bản nháp vẫn được giữ; hãy tải lại trang để đồng bộ trước khi tiếp tục.';
+      return;
+    }
     const backup = M.clone(state);
     const stagedFiles = { ...taskDraftFiles }, stagedDocuments = M.clone(taskDraftDocuments);
+    const submit = form.querySelector('[type="submit"]');
+    const draft = formTask;
+    const controls = [...form.querySelectorAll('button, input, select, textarea')].filter(control => !control.disabled);
+    let mutationStarted = false, mutationCommitted = false;
+    taskSaveInFlight = true;
+    formError.textContent = '';
+    form.setAttribute('aria-busy', 'true');
+    for (const control of controls) control.disabled = true;
     try {
-      if (window.C12Api?.authenticated) {
-        const payload = C12Api.taskPayload(formTask);
-        if (formTask.id) {
+      if (window.C12Api) {
+        if (!C12Api.authenticated) throw Object.assign(new Error('Phiên đăng nhập đã hết hạn.'), { scope: 'Backend', code: 'AUTH_REQUIRED' });
+        const payload = C12Api.taskPayload(draft);
+        let result;
+        mutationStarted = true;
+        if (draft.id) {
           delete payload.type; delete payload.resource;
-          await C12Api.patch(`/tasks/${encodeURIComponent(formTask.id)}`, { ...payload, version: formTask.version });
-        } else await C12Api.post('/tasks', payload);
+          result = await C12Api.patch(`/tasks/${encodeURIComponent(draft.id)}`, { ...payload, version: draft.version });
+        } else result = await C12Api.post('/tasks', payload);
+        mutationCommitted = true;
+        if (result?.id) draft.id = result.id;
+        if (Number.isInteger(Number(result?.version))) draft.version = Number(result.version);
         state = await C12Api.loadWorkspace();
-        taskDraftFiles = {}; taskDraftDocuments = {}; formTask = null;
-        $('#overlay').innerHTML = ''; setModalScrollLock(false); page = 'tasks'; render(); toast('Đã lưu công việc trên máy chủ.');
+        taskSaveOutcomeUncertain = false; taskSaveNeedsReload = false;
+        taskDraftFiles = {}; taskDraftDocuments = {};
+        completeTaskFormSave('Đã lưu công việc trên máy chủ.');
         return;
       }
       const savedTask = M.saveTask(state, me(), formTask);
@@ -289,24 +324,32 @@ function renderTaskForm() {
         state = backup;
         Object.assign(taskDraftFiles, stagedFiles);
         Object.assign(taskDraftDocuments, stagedDocuments);
-        $('#taskError').textContent = 'Không lưu được công việc. Hãy kiểm tra kết nối rồi thử lưu lại.';
+        formError.textContent = 'Không lưu được công việc. Hãy kiểm tra kết nối rồi thử lưu lại.';
         return;
       }
-      formTask = null;
-      $('#overlay').innerHTML = '';
-      page = 'tasks';
-      render();
-      toast('Đã lưu công việc và gửi thông báo');
+      completeTaskFormSave('Đã lưu công việc và gửi thông báo');
     } catch (err) {
-      state = backup;
-      Object.assign(taskDraftFiles, stagedFiles);
-      Object.assign(taskDraftDocuments, stagedDocuments);
-      const detail = Array.isArray(err.details) ? err.details.map(item => `${Array.isArray(item.path) ? item.path.join('.') : item.field || ''}${item.message ? `: ${item.message}` : ''}`).filter(Boolean).join(' · ') : '';
-      $('#taskError').textContent = `${err.scope ? `${err.scope} · ${err.code || 'ERROR'}: ` : ''}${err.message}${detail ? ` (${detail})` : ''}`;
+      if (!window.C12Api) {
+        state = backup;
+        Object.assign(taskDraftFiles, stagedFiles);
+        Object.assign(taskDraftDocuments, stagedDocuments);
+      }
+      if (mutationStarted && !mutationCommitted && err.code === 'NETWORK_UNAVAILABLE') {
+        taskSaveOutcomeUncertain = true;
+        formError.textContent = `${C12FormErrorMessage(err, 'Không thể lưu công việc.')} Kết quả lưu chưa xác định; tải lại workspace trước khi thử lại để tránh tạo trùng.`;
+      } else {
+        if (mutationCommitted) taskSaveNeedsReload = true;
+        formError.textContent = `${C12FormErrorMessage(err, 'Không thể lưu công việc.')}${mutationCommitted ? ' Công việc đã được lưu trên máy chủ; tải lại trang để đồng bộ trước khi tiếp tục.' : ''}`;
+      }
+    } finally {
+      taskSaveInFlight = false;
+      form.removeAttribute('aria-busy');
+      for (const control of controls) control.disabled = false;
+      if (submit && (taskSaveOutcomeUncertain || taskSaveNeedsReload)) submit.disabled = true;
     }
   };
 
-  let cancel = () => { formTask = null; closeOverlay(); };
+  let cancel = () => { if (!taskSaveInFlight) closeOverlay(); };
 
   $('#closeTaskEditor').onclick = cancel;
   $('#cancelTask').onclick = cancel;

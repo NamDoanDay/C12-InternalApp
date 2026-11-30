@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { AppError, errorHandler } from './http/errors.js';
 import { authRequired, requirePasswordChanged } from './middleware/auth.js';
 import { createAuthRouter } from './modules/auth/routes.js';
-import { createRegistrationRouter, createUsersRouter } from './modules/users/routes.js';
+import { createRegistrationRouter, createSelfProfileRouter, createUsersRouter } from './modules/users/routes.js';
 import { requireAdmin } from './middleware/auth.js';
 import { createDocumentsRouter } from './modules/documents/routes.js';
 import { createTasksRouter } from './modules/tasks/routes.js';
@@ -48,6 +48,7 @@ export function createApp({ pool, config }) {
   app.use('/api/v1/auth', createAuthRouter({ pool, config }));
   app.use('/api/v1/registrations', createRegistrationRouter({ pool }));
   app.use('/api/v1', authRequired({ pool, config }), requirePasswordChanged);
+  app.use('/api/v1/users', createSelfProfileRouter({ pool }));
   app.use('/api/v1/admin', requireAdmin, createUsersRouter({ pool }));
   app.use('/api/v1/documents', createDocumentsRouter({ pool }));
   app.use('/api/v1/tasks', createTasksRouter({ pool }));

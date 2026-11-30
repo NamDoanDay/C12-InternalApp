@@ -1,6 +1,6 @@
 # Bối cảnh dự án và thuật ngữ
 
-Cập nhật 28/11/2026. Đây là workspace quản trị nội bộ C12/P4-T1. Frontend hiện vẫn là SPA localStorage, chưa nối business API. Phase 1 backend/schema đã nghiệm thu trên MySQL 8.4 riêng; auth/account API cơ bản đã có. API nghiệp vụ, Socket.IO, frontend migration và Docker/Nginx còn dang dở. Theo dõi tiến độ tại [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md); tài liệu mục tiêu không phải bằng chứng nghiệm thu.
+Cập nhật 28/11/2026. Đây là workspace quản trị nội bộ C12/P4-T1. Source hiện tại gồm SPA frontend đã kết nối API cho đăng nhập, tải workspace và nhiều mutation nghiệp vụ, Node.js/Express, MySQL 8.4 và Socket.IO; cấu hình Docker/Nginx cũng có trong repo. Một số luồng legacy vẫn đi qua adapter tuần tự, nên chưa coi chuyển đổi/API/realtime là hoàn tất. Theo dõi bằng chứng và khoảng thiếu tại [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) và [bug-log.md](bug-log.md); tài liệu kiến trúc đích không thay bằng chứng nghiệm thu.
 
 ## Thuật ngữ
 
@@ -26,11 +26,10 @@ Các quyết định quan trọng nhất: ba loại task (xử lý văn bản, q
 
 ## Giới hạn triển khai hiện tại
 
-- Workspace JSON lưu ở localStorage với khóa `c12-workspace-v7`; bộ seed mới nằm trong `frontend/js/data/demo-workspace.js`.
-- `seedTaskDemo()` có thể bổ sung một lần vào workspace cũ theo `demoSeedVersion`; migration Resource V7 cũng có thể chuẩn hóa schema và giảm bộ resource demo theo quy tắc giữ dữ liệu có dấu vết chỉnh sửa. Đây không phải runtime chỉ đọc seed khi kho trống.
-- Phiên user/admin là mô phỏng cục bộ, không có mật khẩu máy chủ và không bảo đảm quyền truy cập an toàn.
-- Lần chạy đầu có thể tự chọn User demo; form đăng nhập không xác minh password và form đăng ký hiện không lưu password. Đừng hiểu các form này là auth hoàn chỉnh.
-- Không có API, đồng bộ nhiều trình duyệt, realtime hoặc database. Dữ liệu khác profile/trình duyệt không được chia sẻ.
+- `frontend/index.html` nạp API client; auth và workspace load qua API. Các luồng mutation đã chuyển đổi gọi API trực tiếp hoặc dùng adapter legacy trong `frontend/js/core/api-client.js`.
+- `localStorage` hiện giữ tùy chọn giao diện như theme/palette; không dùng workspace/session demo làm nguồn nghiệp vụ hiện hành. `frontend/js/data/demo-workspace.js` và các migration/seed local là hành vi legacy của prototype.
+- Backend có auth/JWT, CRUD nghiệp vụ một phần, MySQL, lịch sử, file, XLSX và outbox Socket.IO với lease/retry/DLQ/admin diagnostics. OpenAPI có DTO/query/policy/error metadata; test structural chưa so từng field với serializer/query runtime. Adapter atomicity, một số kiểm thử audience/draft realtime và E2E còn thiếu; xem checklist phase để biết ranh giới đã nghiệm thu.
+- Chưa có nghiệm thu tự động đầy đủ cho E2E, LIGHT/DARK responsive, lỗi mạng/DB, session expiry và vòng đời Compose/persistence. Xem phase checklist và bug log.
 - Tìm kiếm header hiện chỉ truy vấn task; các entity như resource/catalog/person/knowledge được tìm qua từng view. Activity và lịch ở Thống kê là fixture tháng 11/2026.
 - Các dữ liệu seed/demo và fixture phải được phân biệt với dữ liệu live.
 - Không giả định các thư viện CDN luôn sẵn có; luồng phụ thuộc thư viện cần báo lỗi có thể xử lý được.
@@ -39,7 +38,7 @@ Các quyết định quan trọng nhất: ba loại task (xử lý văn bản, q
 
 - Node LTS/Express + MySQL 8.4/mysql2 + Socket.IO, Docker Compose/Nginx; hợp đồng tại [API_CONTRACT.md](API_CONTRACT.md), rule tại [BACKEND_RULES.md](BACKEND_RULES.md).
 - Khởi tạo DB chỉ có admin; không có mock domain data; dữ liệu localStorage không import. `.env` chứa runtime secrets, mật khẩu bootstrap đi qua Docker secret file và được hash; admin buộc đổi password lần đầu.
-- Migration/versioning bảo toàn dữ liệu sau cài đặt; thao tác dọn một lần chỉ nhắm schema `c12_internalapp` theo quyết định không backup, không chạy cùng startup thường.
+- Migration/versioning mục tiêu bảo toàn dữ liệu sau cài đặt; thao tác dọn một lần chỉ nhắm schema `c12_internalapp` theo quyết định không backup, không chạy cùng startup thường.
 - Archive thay hard delete, giữ nguyên mọi relationship, revision và history; account inactive không đăng nhập/nhận việc mới.
 - Plan có checklist nghiệm thu theo phase; không dùng tài liệu đích để tuyên bố chức năng đã xong.
 

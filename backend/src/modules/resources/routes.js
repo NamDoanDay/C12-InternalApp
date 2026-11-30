@@ -7,6 +7,7 @@ import { enqueueOutbox, recordRevision } from '../../db/write-helpers.js';
 import { createTaskInTransaction, validateTaskInput } from '../tasks/routes.js';
 import { defaultAppendixColumns, ensureDefaultAppendixSchema } from './appendix-schema.js';
 import { taskScopeSql } from '../tasks/domain.js';
+import { quickAssetDocumentInput, resolveQuickAssetDocument } from '../documents/routes.js';
 
 const jsonRecord = z.record(z.string().max(120), z.unknown());
 const appendixSchema = z.object({
@@ -14,14 +15,20 @@ const appendixSchema = z.object({
   sharedHardwareRowCount: z.number().int().min(0).max(500).optional(),
   sharedRows: z.array(jsonRecord).max(500), privateRows: z.array(jsonRecord).max(500)
 }).strict();
+const appendixUpdateSchema = appendixSchema.extend({ version: z.number().int().positive() }).strict();
 const appendixSchemaInput = z.object({ columns: z.array(z.string().trim().min(1).max(120)).max(100) }).strict();
+const privateColumnInput = z.object({
+  name: z.string().trim().min(1).max(120).refine(name => !['STT', 'Tên tài nguyên', 'Văn bản nguồn'].includes(name)),
+  resources: z.array(z.object({ id: z.string().uuid(), version: z.number().int().positive() }).strict()).min(1)
+}).strict();
 const resourceInput = z.object({
   unitName: z.string().trim().min(1).max(255), managingAgency: z.string().trim().min(1).max(255), systemName: z.string().trim().min(1).max(255),
   levelName: z.string().trim().max(80).nullable().optional(), directColumns: z.array(z.string().trim().min(1).max(120)).max(100).default([]),
   directRows: z.array(jsonRecord).max(500).default([]), customFields: z.array(z.object({ id: z.string().max(80).optional(), label: z.string().trim().min(1).max(120), value: z.unknown().optional() }).strict()).max(100).default([]),
   registeredDocumentIds: z.array(z.string().uuid()).max(100).default([]), assetDocumentIds: z.array(z.string().uuid()).max(100).default([]),
   createTask: z.boolean().default(false), task: z.unknown().optional(), taskIds: z.array(z.string().uuid()).max(100).default([]),
-  appendices: z.record(z.string().uuid(), appendixSchema).default({}), fileIds: z.array(z.string().uuid()).max(100).default([])
+  appendices: z.record(z.string().uuid(), appendixSchema).default({}), fileIds: z.array(z.string().uuid()).max(100).default([]),
+  quickAssetDocument: quickAssetDocumentInput.optional()
 }).strict().superRefine((value, context) => {
   if (value.createTask && !value.task) context.addIssue({ code: 'custom', path: ['task'], message: 'Cần nhập thông tin công việc đi kèm.' });
   if (!value.createTask && value.task) context.addIssue({ code: 'custom', path: ['task'], message: 'Chỉ gửi công việc khi bật tạo kèm công việc.' });
@@ -49,46 +56,154 @@ export function createResourcesRouter({ pool }) {
       const [rows] = await pool.execute(`SELECT r.* FROM resources r WHERE ${filters.sql} ORDER BY r.unit_name, r.managing_agency, r.system_name`, filters.values);
       const records = await hydrateResources(pool, rows);
       const workbook = new ExcelJS.Workbook();
-      const sheet = workbook.addWorksheet('Dữ liệu tài nguyên', { views: [{ state: 'frozen', ySplit: 1 }] });
+      const sheet = workbook.addWorksheet('Dữ liệu tài nguyên', { views: [{ state: 'frozen', ySplit: 2 }] });
       const appendixDocs = uniqueDocs(records);
       const directColumns = [...new Set(records.flatMap(record => record.directColumns || []))];
       const customFieldNames = [...new Set(records.flatMap(record => (record.customFields || []).map(field => field.label)))];
-      const columns = [
-        ['Tên đơn vị', 'unitName'], ['Cơ quan quản lý', 'managingAgency'], ['Hệ thống', 'systemName'], ['Công văn đăng ký', 'registeredDocuments'],
-        ['Văn bản cấp tài nguyên', 'assetDocuments'], ['Công việc (Task)', 'taskCodes'],
-        ...directColumns.map(name => [`Thông tin chung · ${name}`, `direct:${name}`]),
-        ...appendixDocs.flatMap(doc => (doc.columns || []).map(name => [`${doc.documentNumber || doc.documentType} · ${name}`, `appendix:${doc.id}:${name}`])),
-        ...customFieldNames.map(name => [`Trường tùy chỉnh · ${name}`, `custom:${name}`])
+      const fixed = [
+        ['STT', (resource, row) => row.kind === 'private' ? (row.recordIndex + 1) : (resource.stt || row.recordIndex + 1)],
+        ['Tên đơn vị', (resource, row) => row.kind === 'private' ? row.privateData?.unit || '' : resource.unitName],
+        ['Cơ quan quản lý', (resource, row) => row.kind === 'private' ? row.privateData?.agency || '' : resource.managingAgency],
+        ['Hệ thống', (resource, row) => row.kind === 'private' ? row.privateData?.system || '' : resource.systemName],
+        ['Công văn đăng ký', resource => resource.registeredDocuments.map(doc => doc.documentNumber || doc.documentType).join(', ')],
+        ['Văn bản cấp tài nguyên', resource => resource.assetDocuments.map(doc => doc.documentNumber || doc.documentType).join(', ')],
+        ['Công việc (Task)', resource => resource.tasks.map(task => task.code).join(', ')]
       ];
-      sheet.columns = columns.map(([header, key]) => ({ header, key, width: Math.min(48, Math.max(14, header.length + 2)) }));
-      for (const resource of records) {
-        const line = {
-          unitName: resource.unitName, managingAgency: resource.managingAgency, systemName: resource.systemName,
-          registeredDocuments: resource.registeredDocuments.map(d => d.documentNumber || d.documentType).join(', '),
-          assetDocuments: resource.assetDocuments.map(d => d.documentNumber || d.documentType).join(', '),
-          taskCodes: resource.tasks.map(task => task.code).join(', ')
-        };
-        for (const name of directColumns) line[`direct:${name}`] = (resource.directRows || []).map(row => cleanCell(row[name])).filter(Boolean).join('\n');
-        for (const doc of appendixDocs) {
-          for (const name of doc.columns || []) {
+      const columnSpecs = fixed.map(([header, getValue]) => ({ header, getValue, verticallyMerged: true }));
+      for (const name of directColumns) columnSpecs.push({ header: `Thông tin chung · ${name}`, getValue: (resource, row) => row.kind === 'shared' ? resource.directRows?.[row.sharedIndex]?.[name] : row.privateData?.[name], key: `direct:${name}`, verticallyMerged: true });
+      for (const name of customFieldNames) columnSpecs.push({ header: `Trường tùy chỉnh · ${name}`, getValue: resource => resource.customFields.find(field => field.label === name)?.value, key: `custom:${name}`, verticallyMerged: true });
+
+      const appendixGroups = appendixDocs.map(doc => ({
+        doc,
+        columns: (doc.columns || []).map(name => ({
+          header: name,
+          getValue: (resource, row) => {
+            if (!resource.registeredDocuments.some(link => link.id === doc.id) || (row.kind === 'private' && row.documentId !== doc.id)) return '';
             const appendix = resource.appendices[doc.id];
-            line[`appendix:${doc.id}:${name}`] = [...(appendix?.sharedRows || []), ...(appendix?.privateRows || [])].map(row => cleanCell(row[name])).filter(Boolean).join('\n');
+            return row.kind === 'private' ? row.privateData?.[name] : appendix?.sharedRows?.[row.sharedIndex]?.[name];
           }
-        }
-        for (const name of customFieldNames) line[`custom:${name}`] = cleanCell(resource.customFields.find(field => field.label === name)?.value);
-        sheet.addRow(line);
+        }))
+      }));
+      const totalColumns = columnSpecs.length + appendixGroups.reduce((total, group) => total + group.columns.length, 0);
+      const top = Array(totalColumns).fill(''), sub = Array(totalColumns).fill('');
+      let col = 1;
+      columnSpecs.forEach(spec => { top[col - 1] = spec.header; col++; });
+      const appendixRanges = [];
+      for (const group of appendixGroups) {
+        if (!group.columns.length) continue;
+        const start = col;
+        top[start - 1] = `${group.doc.documentType || 'Văn bản'} ${group.doc.documentNumber || ''}`.trim();
+        group.columns.forEach(spec => { sub[col - 1] = spec.header; col++; });
+        appendixRanges.push({ start, end: col - 1, docId: group.doc.id });
       }
-      sheet.getRow(1).font = { bold: true };
-      sheet.columns.forEach((column, index) => {
-        const values = [column.header, ...sheet.getColumn(index + 1).values.slice(2)].map(value => String(value ?? ''));
-        column.width = Math.min(60, Math.max(12, ...values.map(value => Math.min(58, value.split('\n').reduce((max, part) => Math.max(max, part.length), 0) + 2))));
+      sheet.addRow(top); sheet.addRow(sub);
+      columnSpecs.forEach((spec, index) => { if (spec.verticallyMerged) sheet.mergeCells(1, index + 1, 2, index + 1); });
+      for (const range of appendixRanges) if (range.end > range.start) sheet.mergeCells(1, range.start, 1, range.end);
+
+      const flatRows = records.flatMap((resource, recordIndex) => {
+        const sharedCount = Math.max(1, resource.directRows?.length || 0, ...resource.registeredDocuments.map(doc => {
+          const appendix = resource.appendices[doc.id]; return Math.max(appendix?.sharedHardwareRowCount || 0, appendix?.sharedRows?.length || 0);
+        }));
+        const shared = Array.from({ length: sharedCount }, (_, sharedIndex) => ({ resource, recordIndex, kind: 'shared', sharedIndex }));
+        const privateRows = appendixGroups.flatMap(({ doc }) => resource.registeredDocuments.some(link => link.id === doc.id)
+          ? (resource.appendices[doc.id]?.privateRows || []).map(privateData => ({ resource, recordIndex, kind: 'private', privateData, documentId: doc.id })) : []);
+        return [...shared, ...privateRows];
       });
+      const normalize = value => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
+      const startRow = 3;
+      const seenResourceIds = new Set();
+      for (const rowData of flatRows) {
+        const resource = rowData.resource;
+        const firstForResource = !seenResourceIds.has(resource.id);
+        seenResourceIds.add(resource.id);
+        const values = columnSpecs.map((spec, index) => {
+          if ([0, 1, 2].includes(index) && rowData.kind === 'shared') return spec.getValue(resource, rowData);
+          if ([4, 5, 6].includes(index)) return firstForResource ? spec.getValue(resource) : '';
+          return spec.getValue(resource, rowData);
+        });
+        for (const group of appendixGroups) for (const spec of group.columns) values.push(cleanCell(spec.getValue(resource, rowData)));
+        sheet.addRow(values.map(cleanCell));
+      }
+
+      // Match the visible table's vertical grouping while retaining one worksheet row
+      // for each shared hardware row and each document-specific private row.
+      const rowFor = index => flatRows[index];
+      for (let start = 0; start < flatRows.length;) {
+        if (rowFor(start).kind === 'private') { start++; continue; }
+        let unitEnd = start + 1;
+        while (unitEnd < flatRows.length && rowFor(unitEnd).kind === 'shared' && normalize(rowFor(unitEnd).resource.unitName) === normalize(rowFor(start).resource.unitName)) unitEnd++;
+        if (unitEnd - start > 1) for (const index of [0, 1]) sheet.mergeCells(startRow + start, index + 1, startRow + unitEnd - 1, index + 1);
+        for (let agencyStart = start; agencyStart < unitEnd;) {
+          let agencyEnd = agencyStart + 1;
+          while (agencyEnd < unitEnd && normalize(rowFor(agencyEnd).resource.managingAgency) === normalize(rowFor(agencyStart).resource.managingAgency)) agencyEnd++;
+          if (agencyEnd - agencyStart > 1) sheet.mergeCells(startRow + agencyStart, 3, startRow + agencyEnd - 1, 3);
+          agencyStart = agencyEnd;
+        }
+        start = unitEnd;
+      }
+      for (let start = 0; start < flatRows.length;) {
+        const resource = flatRows[start].resource;
+        let end = start + 1;
+        while (end < flatRows.length && flatRows[end].resource.id === resource.id) end++;
+        let sharedEnd = start;
+        while (sharedEnd < end && flatRows[sharedEnd].kind === 'shared') sharedEnd++;
+        if (sharedEnd - start > 1) sheet.mergeCells(startRow + start, 4, startRow + sharedEnd - 1, 4);
+        if (end - start > 1) for (const index of [4, 5, 6]) sheet.mergeCells(startRow + start, index + 1, startRow + end - 1, index + 1);
+        start = end;
+      }
+
+      for (const row of [sheet.getRow(1), sheet.getRow(2)]) {
+        row.font = { bold: true, color: { argb: 'FF172033' } };
+        row.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+        row.height = row.number === 1 ? 24 : 36;
+      }
+      sheet.getRow(1).eachCell(cell => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7EEF8' } }; });
+      sheet.getRow(2).eachCell(cell => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F6FC' } }; });
+      for (let index = 1; index <= totalColumns; index++) {
+        const values = [sheet.getRow(1).getCell(index).value, sheet.getRow(2).getCell(index).value, ...flatRows.map((_, rowIndex) => sheet.getRow(startRow + rowIndex).getCell(index).value)].map(value => String(value ?? ''));
+        const widths = values.map(value => Math.min(46, value.split('\n').reduce((max, part) => Math.max(max, part.length), 0) + 2));
+        sheet.getColumn(index).width = Math.min(48, Math.max(10, ...widths));
+      }
       const buffer = await workbook.xlsx.writeBuffer();
       const date = new Date().toISOString().slice(0, 10);
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''Du_lieu_tai_nguyen_${date}.xlsx`);
       res.send(Buffer.from(buffer));
     } catch (error) { next(error); }
+  });
+
+  router.post('/private-columns', async (req, res, next) => {
+    const connection = await pool.getConnection();
+    try {
+      const { name, resources } = parse(privateColumnInput, req.body);
+      const targets = resources.map(item => ({ ...item, id: item.id.toLowerCase() })).sort((a, b) => a.id.localeCompare(b.id));
+      if (new Set(targets.map(item => item.id)).size !== targets.length) throw new AppError(422, 'VALIDATION_ERROR', 'Danh sách tài nguyên bị trùng.');
+      await connection.beginTransaction();
+      const pending = [];
+      for (const { id, version } of targets) {
+        const current = await lockResource(connection, id);
+        await assertResourceEditable(connection, req.auth, id, current.created_by);
+        if (Number(current.version) !== version) throw new AppError(409, 'STALE_VERSION', 'Một tài nguyên đã thay đổi. Hãy tải lại bảng trước khi thêm cột.');
+        const columns = asArray(current.direct_columns);
+        if (columns.includes(name)) continue;
+        if (columns.length >= 100) throw new AppError(422, 'VALIDATION_ERROR', 'Một tài nguyên đã có 100 cột riêng.');
+        pending.push({ ...current, direct_columns: [...columns, name],
+          direct_rows: asArray(current.direct_rows).map(row => Object.hasOwn(row ?? {}, name) ? row : { ...row, [name]: '' }), version: version + 1 });
+      }
+      if (pending.length) {
+        const records = await hydrateResources(connection, pending);
+        for (const record of records) {
+          await connection.execute('UPDATE resources SET direct_columns = ?, direct_rows = ?, version = ?, updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?',
+            [JSON.stringify(record.directColumns), JSON.stringify(record.directRows), record.version, record.id]);
+          await recordRevision(connection, { entityType: 'resource', entityId: record.id, actorId: req.auth.userId, action: 'private_column_added', changes: ['directColumns', 'directRows'],
+            snapshot: { ...record, registeredDocumentIds: record.registeredDocuments.map(doc => doc.id), assetDocumentIds: record.assetDocuments.map(doc => doc.id) } });
+          await enqueueResourceEvent(connection, { id: record.id, version: record.version, eventType: 'resource.updated', req, actorId: req.auth.userId });
+        }
+      }
+      await connection.commit();
+      res.json({ data: { updatedCount: pending.length } });
+    } catch (error) { await connection.rollback(); next(validationError(error)); }
+    finally { connection.release(); }
   });
 
   router.post('/', async (req, res, next) => {
@@ -101,6 +216,10 @@ export function createResourcesRouter({ pool }) {
       const existing = matches[0] || null;
       const id = existing?.id || randomUUID();
       const current = existing ? await mergeExistingResource(connection, existing, input, req.auth) : input;
+      if (input.quickAssetDocument) {
+        const documentId = await resolveQuickAssetDocument(connection, input.quickAssetDocument, req.auth, req.id);
+        current.assetDocumentIds = unique([...current.assetDocumentIds, documentId]);
+      }
       if (!existing) await insertResource(connection, id, identity, current, req.auth.userId);
       else await connection.execute(
         `UPDATE resources SET level_name = ?, direct_columns = ?, direct_rows = ?, custom_fields = ?, version = version + 1, updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?`,
@@ -198,8 +317,9 @@ export function createResourcesRouter({ pool }) {
     const connection = await pool.getConnection();
     try {
       const id = uuid(req.params.id), version = positiveVersion(req.body?.version);
-      const { version: _version, createTask: _createTask, task: _task, ...body } = req.body || {};
-      const input = parse(resourceInput.omit({ createTask: true, task: true }), body);
+      const { version: _version, ...body } = req.body || {};
+      const input = parse(resourceInput, body);
+      const taskInput = input.createTask ? validateTaskInput({ ...input.task, type: 'resource', resource: { resourceId: id } }) : null;
       await connection.beginTransaction();
       const current = await lockResource(connection, id);
       if (Number(current.version) !== version) throw new AppError(409, 'STALE_VERSION', 'Tài nguyên đã thay đổi. Hãy tải lại trước khi lưu.');
@@ -207,6 +327,10 @@ export function createResourcesRouter({ pool }) {
       const nextIdentity = identityKey(input);
       const [dupes] = await connection.execute('SELECT id FROM resources WHERE identity_key = ? AND id <> ? AND archived_at IS NULL', [nextIdentity, id]);
       if (dupes[0]) throw new AppError(409, 'RESOURCE_IDENTITY_EXISTS', 'Đơn vị, cơ quan quản lý và hệ thống này đã có trong danh mục tài nguyên.');
+      if (input.quickAssetDocument) {
+        const documentId = await resolveQuickAssetDocument(connection, input.quickAssetDocument, req.auth, req.id);
+        input.assetDocumentIds = unique([...input.assetDocumentIds, documentId]);
+      }
       await connection.execute(
         `UPDATE resources SET identity_key = ?, unit_name = ?, managing_agency = ?, system_name = ?, level_name = ?, direct_columns = ?, direct_rows = ?, custom_fields = ?, version = version + 1 WHERE id = ? AND version = ?`,
         [nextIdentity, input.unitName, input.managingAgency, input.systemName, input.levelName || null, JSON.stringify(input.directColumns), JSON.stringify(input.directRows), JSON.stringify(input.customFields), id, version]
@@ -218,13 +342,18 @@ export function createResourcesRouter({ pool }) {
       const [oldFiles] = await connection.execute(`SELECT file_id FROM resource_file_links WHERE resource_id = ? AND ended_at IS NULL`, [id]);
       await replaceResourceFiles(connection, id, oldFiles.map(x => x.file_id), input.fileIds, req.auth.userId);
       await replaceResourceTasks(connection, id, input.taskIds, req.auth.userId, req.auth);
+      let createdTask = null;
+      if (taskInput) createdTask = await createTaskInTransaction(connection, {
+        ...taskInput, customFields: input.customFields,
+        fileIds: [...new Set([...taskInput.fileIds, ...input.fileIds])], resource: { resourceId: id }
+      }, req.auth, req.id);
       await syncSharedTaskData(connection, id, input, req.auth.userId, req.id);
       const changes = diffSnapshot(current, input);
       await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: 'updated', changes, snapshot: resourceSnapshot(input) });
       const versionNext = version + 1;
       await enqueueResourceEvent(connection, { id, version: versionNext, eventType: 'resource.updated', req, actorId: req.auth.userId });
       await connection.commit();
-      res.json({ data: { id, changes, version: versionNext } });
+      res.json({ data: { id, changes, version: versionNext, taskId: createdTask?.id || null, assetDocumentIds: input.assetDocumentIds } });
     } catch (error) { await connection.rollback(); next(mapConflict(error) || validationError(error)); }
     finally { connection.release(); }
   });
@@ -233,7 +362,7 @@ export function createResourcesRouter({ pool }) {
     const connection = await pool.getConnection();
     try {
       const id = uuid(req.params.id), documentId = uuid(req.params.documentId), version = positiveVersion(req.body?.version);
-      const input = parse(appendixSchema, req.body);
+      const input = parse(appendixUpdateSchema, req.body);
       await connection.beginTransaction();
       const resource = await lockResource(connection, id);
       if (Number(resource.version) !== version) throw new AppError(409, 'STALE_VERSION', 'Tài nguyên đã thay đổi. Hãy tải lại trước khi lưu.');
@@ -278,7 +407,7 @@ async function hydrateResources(executor, rows) {
     executor.execute(`SELECT l.resource_id, l.document_id, l.link_type, d.document_type, d.document_number, d.issue_date, d.summary FROM resource_document_links l JOIN documents d ON d.id = l.document_id WHERE l.resource_id IN (${placeholders}) AND l.ended_at IS NULL AND d.archived_at IS NULL ORDER BY d.document_type, d.document_number`, ids),
     executor.execute(`SELECT l.resource_id, t.id, t.task_code, t.title, t.workflow_status, t.due_at, t.version FROM task_resource_links l JOIN tasks t ON t.id = l.task_id WHERE l.resource_id IN (${placeholders}) AND l.ended_at IS NULL AND t.archived_at IS NULL ORDER BY t.created_at DESC`, ids),
     executor.execute(`SELECT l.resource_id, f.id, f.original_name, f.media_type, f.byte_size FROM resource_file_links l JOIN stored_files f ON f.id = l.file_id WHERE l.resource_id IN (${placeholders}) AND l.ended_at IS NULL AND f.archived_at IS NULL`, ids),
-    executor.execute(`SELECT l.resource_id, l.document_id, COALESCE(a.shared_hardware_row_count, 0) shared_hardware_row_count, a.shared_rows, a.private_rows, COALESCE(a.version, 1) version, s.columns_json
+    executor.execute(`SELECT l.resource_id, l.document_id, COALESCE(a.shared_hardware_row_count, 0) shared_hardware_row_count, a.shared_rows, a.private_rows, COALESCE(a.version, 1) version, COALESCE(s.version, 1) schema_version, s.columns_json
       FROM resource_document_links l JOIN documents d ON d.id = l.document_id AND d.archived_at IS NULL AND d.document_type = 'Công văn'
       LEFT JOIN resource_appendix_schemas s ON s.document_id = l.document_id
       LEFT JOIN resource_appendices a ON a.resource_id = l.resource_id AND a.document_id = l.document_id
@@ -286,7 +415,7 @@ async function hydrateResources(executor, rows) {
   ]);
   return rows.map(row => {
     const docs = docRows.filter(doc => doc.resource_id === row.id);
-    const appendices = Object.fromEntries(appendixRows.filter(app => app.resource_id === row.id).map(app => [app.document_id, { columns: app.columns_json || [], sharedHardwareRowCount: app.shared_hardware_row_count, sharedRows: app.shared_rows || [], privateRows: app.private_rows || [], version: Number(app.version) }]));
+    const appendices = Object.fromEntries(appendixRows.filter(app => app.resource_id === row.id).map(app => [app.document_id, { columns: app.columns_json || [], sharedHardwareRowCount: app.shared_hardware_row_count, sharedRows: app.shared_rows || [], privateRows: app.private_rows || [], version: Number(app.version), schemaVersion: Number(app.schema_version) }]));
     return {
       ...mapResource(row), registeredDocuments: docs.filter(doc => doc.link_type === 'registration').map(mapLinkedDocument), assetDocuments: docs.filter(doc => doc.link_type === 'asset').map(mapLinkedDocument),
       tasks: taskRows.filter(task => task.resource_id === row.id).map(task => ({ id: task.id, code: task.task_code, title: task.title, workflowStatus: task.workflow_status, dueAt: task.due_at, version: Number(task.version) })),
@@ -384,7 +513,12 @@ async function saveAppendices(connection, resourceId, appendices, actorId) {
 
 async function saveAppendix(connection, resourceId, documentId, input) {
   const normalizedRows = input.sharedRows.map(row => pickColumns(row, input.columns));
-  const privateRows = input.privateRows.map(row => pickColumns(row, input.columns));
+  const privateRows = input.privateRows.map(row => ({
+    ...pickColumns(row, input.columns),
+    ...Object.fromEntries(['unit', 'agency', 'system']
+      .filter(key => typeof row[key] === 'string')
+      .map(key => [key, row[key].trim().slice(0, 255)]))
+  }));
   await connection.execute(`INSERT INTO resource_appendices (resource_id, document_id, shared_hardware_row_count, shared_rows, private_rows) VALUES (?, ?, ?, ?, ?)
     ON DUPLICATE KEY UPDATE shared_hardware_row_count = VALUES(shared_hardware_row_count), shared_rows = VALUES(shared_rows), private_rows = VALUES(private_rows), version = version + 1`,
     [resourceId, documentId, input.sharedHardwareRowCount ?? normalizedRows.length, JSON.stringify(normalizedRows), JSON.stringify(privateRows)]);
@@ -452,7 +586,7 @@ function taskRevisionScope(auth) {
 }
 async function assertResourceEditable(executor, auth, id, createdBy) {
   if (auth.role === 'admin' || createdBy === auth.userId) return;
-  const [rows] = await executor.execute(`SELECT id FROM task_resource_links l JOIN tasks t ON t.id = l.task_id WHERE l.resource_id = ? AND l.ended_at IS NULL AND (t.created_by = ? OR EXISTS (SELECT 1 FROM task_assignees a WHERE a.task_id = t.id AND a.user_id = ? AND a.ended_at IS NULL)) LIMIT 1`, [id, auth.userId, auth.userId]);
+  const [rows] = await executor.execute(`SELECT l.id FROM task_resource_links l JOIN tasks t ON t.id = l.task_id WHERE l.resource_id = ? AND l.ended_at IS NULL AND (t.created_by = ? OR EXISTS (SELECT 1 FROM task_assignees a WHERE a.task_id = t.id AND a.user_id = ? AND a.ended_at IS NULL)) LIMIT 1`, [id, auth.userId, auth.userId]);
   if (!rows[0]) throw new AppError(403, 'FORBIDDEN', 'Bạn chỉ được sửa tài nguyên do mình tạo hoặc có task liên kết do mình tạo/được giao.');
 }
 async function lockResource(connection, id) {
@@ -466,7 +600,14 @@ function archiveResource(pool, archived) {
     const connection = await pool.getConnection();
     try {
       const id = uuid(req.params.id); await connection.beginTransaction();
-      const current = await lockResource(connection, id); await assertResourceEditable(connection, req.auth, id, current.created_by);
+      let current;
+      if (archived) current = await lockResource(connection, id);
+      else {
+        const [rows] = await connection.execute('SELECT * FROM resources WHERE id = ? AND archived_at IS NOT NULL FOR UPDATE', [id]);
+        if (!rows[0]) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy tài nguyên đã lưu trữ.');
+        current = rows[0];
+      }
+      await assertResourceEditable(connection, req.auth, id, current.created_by);
       if (!archived && req.auth.role !== 'admin') throw new AppError(403, 'FORBIDDEN', 'Chỉ admin được khôi phục tài nguyên.');
       await connection.execute(archived ? `UPDATE resources SET archived_at = CURRENT_TIMESTAMP(3), version = version + 1 WHERE id = ?` : `UPDATE resources SET archived_at = NULL, version = version + 1 WHERE id = ?`, [id]);
       await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: archived ? 'archived' : 'restored' });
@@ -478,7 +619,9 @@ function archiveResource(pool, archived) {
 }
 
 async function enqueueResourceEvent(connection, { id, version, eventType, req, actorId }) {
-  const [rows] = await connection.execute(`SELECT DISTINCT u.id FROM app_users u WHERE u.status = 'active' AND u.archived_at IS NULL AND (u.role = 'admin' OR u.id = ? OR EXISTS (SELECT 1 FROM task_resource_links l JOIN task_assignees a ON a.task_id = l.task_id AND a.ended_at IS NULL WHERE l.resource_id = ? AND l.ended_at IS NULL AND a.user_id = u.id) OR EXISTS (SELECT 1 FROM task_resource_links l JOIN tasks t ON t.id = l.task_id WHERE l.resource_id = ? AND l.ended_at IS NULL AND t.created_by = u.id))`, [actorId, id, id]);
+  // Resource reads are available to every active role, so every such client
+  // must receive changes to keep its visible resource list consistent.
+  const [rows] = await connection.execute(`SELECT id FROM app_users WHERE status = 'active' AND archived_at IS NULL`);
   await enqueueOutbox(connection, { eventType, aggregateType: 'resource', aggregateId: id, version, payload: { id }, requestId: req.id, recipients: rows.map(row => row.id) });
 }
 
@@ -494,7 +637,7 @@ function uniqueDocs(records) {
 function defaultExcelColumns(number) { return defaultAppendixColumns(number); }
 function pickColumns(row, columns) { return Object.fromEntries(columns.map(column => [column, row[column] ?? ''])); }
 function cleanCell(value) { if (value == null || value === '—') return ''; if (typeof value === 'object') return JSON.stringify(value); return String(value).replace(/<[^>]*>/g, '').trim(); }
-function diffSnapshot(current, next) { const before = { unitName: current.unit_name, managingAgency: current.managing_agency, systemName: current.system_name, levelName: current.level_name, directColumns: current.direct_columns, directRows: current.direct_rows, customFields: current.custom_fields }; return Object.keys(next).filter(key => !['registeredDocumentIds', 'assetDocumentIds', 'appendices', 'fileIds', 'taskIds'].includes(key) && JSON.stringify(before[key]) !== JSON.stringify(next[key])); }
+function diffSnapshot(current, next) { const before = { unitName: current.unit_name, managingAgency: current.managing_agency, systemName: current.system_name, levelName: current.level_name, directColumns: current.direct_columns, directRows: current.direct_rows, customFields: current.custom_fields }; return Object.keys(next).filter(key => !['registeredDocumentIds', 'assetDocumentIds', 'appendices', 'fileIds', 'taskIds', 'quickAssetDocument'].includes(key) && JSON.stringify(before[key]) !== JSON.stringify(next[key])); }
 function parse(schema, value) { const result = schema.safeParse(value); if (!result.success) throw new AppError(422, 'VALIDATION_ERROR', 'Dữ liệu gửi lên chưa hợp lệ.', 'Backend', result.error.issues.map(issue => ({ field: issue.path.join('.'), code: issue.code, message: issue.message }))); return result.data; }
 function validationError(error) { return error instanceof z.ZodError ? new AppError(422, 'VALIDATION_ERROR', 'Dữ liệu gửi lên chưa hợp lệ.', 'Backend', error.issues) : error; }
 function mapConflict(error) { return error.code === 'ER_DUP_ENTRY' ? new AppError(409, 'CONFLICT', 'Tài nguyên hoặc liên kết bị trùng.') : null; }

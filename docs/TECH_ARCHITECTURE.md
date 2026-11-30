@@ -1,11 +1,11 @@
 # Kiến trúc kỹ thuật
 
-Cập nhật 28/11/2026. Đây là ứng dụng SPA vanilla đang được chuyển từ demo cục bộ sang full-stack. Đăng nhập, bootstrap workspace, các luồng ghi chính và realtime hiện dùng API; migration frontend vẫn chưa nghiệm thu toàn bộ. Trạng thái và bằng chứng theo [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md); nghiệp vụ chuẩn tại [SPEC.md](SPEC.md), quyền tại [PERMISSIONS.md](PERMISSIONS.md), API/event tại [API_CONTRACT.md](API_CONTRACT.md).
+Cập nhật 29/11/2026. SPA vanilla đọc và ghi dữ liệu nghiệp vụ chính qua API. Phase 3–4 đã nghiệm thu. Phase 7 đã qua kiểm chứng triển khai trên QA biệt lập. Theo dõi các mục còn mở của frontend và E2E tại [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Nghiệp vụ chuẩn tại [SPEC.md](SPEC.md), quyền tại [PERMISSIONS.md](PERMISSIONS.md), API và event tại [API_CONTRACT.md](API_CONTRACT.md).
 
 ## Cấu trúc runtime
 
 - `frontend/index.html` là SPA entry; Nginx phục vụ nguyên cây `frontend/` để giữ đường dẫn tương đối. `frontend/js/core/api-client.js` là client same-origin cho `/api/v1`, JWT access trong memory, refresh cookie/CSRF, upload/download, xuất XLSX và Socket.IO.
-- `frontend/js/core/foundation.js` khởi tạo state rỗng và không đọc/ghi workspace/session nghiệp vụ vào localStorage. Chỉ tùy chọn giao diện như theme/palette còn dùng localStorage. `frontend/js/features/` và `frontend/js/pages/` vẫn chứa một số luồng legacy được bao bởi save adapter; cần tiếp tục loại các mutation chưa có API trực tiếp.
+- `frontend/js/core/foundation.js` khởi tạo state rỗng. Workspace và phiên nghiệp vụ lấy từ API. LocalStorage lưu tùy chọn giao diện như theme/palette. Các helper của prototype còn trong source để tương thích.
 - `backend/src/` là Node.js/Express modular monolith. Modules hiện có: auth, users/registrations, organization, documents, tasks, resources, knowledge, files và notifications. API prefix `/api/v1`; health endpoints, Swagger `/api/docs`, OpenAPI `/api/openapi.json`.
 - `database/migrations/` là migration có ledger; `database/seeds/` chỉ tạo admin bootstrap một lần, không seed dữ liệu nghiệp vụ mẫu. Các lần khởi động sau không xóa dữ liệu.
 - `deploy/docker-compose.yml` chạy MySQL, backend, Nginx frontend. Nginx proxy `/api/` và `/socket.io/`; MySQL và file uploads có named volumes. `.env` và secret bootstrap không được commit.
@@ -17,7 +17,7 @@ Cập nhật 28/11/2026. Đây là ứng dụng SPA vanilla đang được chuy�
 - Access JWT chỉ giữ trong memory; refresh cookie HttpOnly có CSRF token. Không đưa token hay dữ liệu nghiệp vụ vào localStorage. Theme settings vẫn cục bộ.
 - Lỗi API hiển thị scope, mã lỗi, message và request ID; lỗi runtime phía client được phân loại Frontend. Không hiển thị stack trace cho người dùng.
 - Socket.IO xác thực bằng JWT; server gán user room. Backend ghi outbox cùng transaction và relay sau commit. Frontend tải lại workspace khi nhận event; nếu modal đang mở thì trì hoãn refresh đến khi đóng để tránh ghi đè form.
-- Các luồng đã nối chính gồm đăng nhập/đăng ký/đổi mật khẩu, task, resource + task kèm theo, document, people/group, knowledge, archive, bình luận, notification read, resource XLSX và lịch sử. Vẫn cần hoàn thiện/kiểm chứng quản lý tệp document/knowledge, task file update, bảng legacy, E2E và các lỗi xung đột phiên bản.
+- Các luồng đã nối gồm auth, task, resource, document, people/group, knowledge, archive, bình luận, thông báo, XLSX và lịch sử. Backend ghi Resource cùng văn bản tạo nhanh và task tùy chọn trong một transaction. Phase 5 đã kiểm chứng xung đột phiên bản và realtime khi editor đang mở. Xem [testing-status.md](testing-status.md) cho các ca theo từng phạm vi.
 
 ## MySQL và bảo toàn dữ liệu
 
@@ -31,7 +31,7 @@ Cập nhật 28/11/2026. Đây là ứng dụng SPA vanilla đang được chuy�
 
 Từ root repo, tạo `.env` từ `.env.example`, chuẩn bị `secrets/admin_password`, rồi dùng Docker Compose theo [DEPLOYMENT.md](DEPLOYMENT.md). Không dùng `python -m http.server` làm cách chạy full-stack vì static server không cấp API/Socket.IO.
 
-Kiểm tra hiện tại: JavaScript đã sửa qua `node --check`; backend `npm test` đạt 9 pass, 0 fail, 0 skip trên MySQL 8.4 container/database tạm biệt lập, không gắn volume ứng dụng. Suite tìm ra và xác nhận sửa PATCH đổi trạng thái không làm mất file links. Browser E2E, kiểm thử LIGHT/DARK/responsive và Compose/Nginx smoke chưa chạy. Xem [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) để biết hạng mục nào đã xong/chưa xong; không suy diễn checkbox mục tiêu thành nghiệm thu.
+MySQL QA gần nhất đạt 25/25, gồm transaction tạo task khi sửa resource, phụ lục riêng, XLSX theo nhóm Công văn, phân quyền, liên kết tệp và outbox. Lifecycle QA xác nhận nâng cấp 001–005 lên 006 trên cùng volume, restart MySQL, recreate ứng dụng và Socket.IO qua Nginx. PowerShell QA xác nhận khôi phục SQL, tệp và rollback sau lỗi hậu kiểm mô phỏng. Phạm vi E2E và giới hạn của rollback/TLS được ghi theo từng lượt chạy tại [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 ## Quy tắc mở rộng
 

@@ -117,15 +117,14 @@ function shortValue(v) {
 
 function bindTaskDetails(current, readonly = false) {
   $('#editTaskDetail')?.addEventListener('click', () => taskForm(current.id));
-  $('#archiveTaskDetail')?.addEventListener('click', async () => {
+  $('#archiveTaskDetail')?.addEventListener('click', async event => {
     if (!(admin() || current.creatorId === session)) return;
     if (confirm('Lưu trữ công việc? Lịch sử vẫn được giữ.')) {
-      const backup = M.clone(state);
-      current.archived = true;
-      M.revision(current, session, 'Lưu trữ công việc');
-      if (!await persist()) { state = backup; return; }
-      closeOverlay();
-      render();
+      const button = event.currentTarget;
+      button.disabled = true;
+      try { await finishWorkspaceMutation(C12Api.post(`/tasks/${encodeURIComponent(current.id)}/archive`, {}), 'Đã lưu trữ công việc.'); }
+      catch (error) { C12Api.report(error); }
+      finally { button.disabled = false; }
     }
   });
   $('#commentForm')?.addEventListener('submit', async e => {
@@ -133,16 +132,14 @@ function bindTaskDetails(current, readonly = false) {
     if (!M.canEdit(state, me(), current)) return;
     let text = $('#commentText').value.trim();
     if (!text) return;
-    if (window.C12Api?.authenticated) {
-      try { await C12Api.post(`/tasks/${encodeURIComponent(current.id)}/comments`, { body: text }); await taskDrawer(current.id); }
-      catch (error) { C12Api.report(error); }
-      return;
-    }
-    const backup = M.clone(state);
-    current.comments.push({ id: M.id(), userId: session, at: M.now(), text });
-    M.revision(current, session, 'Bình luận', [{ field: 'Bình luận', new: text }]);
-    if (!await persist()) { state = backup; return; }
-    taskDrawer(current.id);
+    const form = e.currentTarget, submit = form.querySelector('[type="submit"]');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    try {
+      await C12Api.post(`/tasks/${encodeURIComponent(current.id)}/comments`, { body: text });
+      if (form.isConnected) await taskDrawer(current.id);
+    } catch (error) { C12Api.report(error); }
+    finally { submit.disabled = false; }
   });
 }
 

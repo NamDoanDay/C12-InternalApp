@@ -4,8 +4,8 @@ function action(a) {
   if (a.startsWith('approve:')) return approve(a.split(':')[1]);
   if (a.startsWith('delete-user:')) {
     if (admin() && confirm('Xóa tài khoản? Hồ sơ nhân sự vẫn được giữ.')) {
-      state.users = state.users.filter(u => u.id !== a.split(':')[1]);
-      save();
+      const id = a.slice('delete-user:'.length);
+      finishWorkspaceMutation(C12Api.post(`/admin/users/${encodeURIComponent(id)}/archive`, {}), 'Đã lưu trữ tài khoản.').catch(C12Api.report);
     }
     return;
   }
@@ -22,8 +22,11 @@ function action(a) {
     case 'logout': C12Api.logout().finally(() => { state = emptyWorkspace(); session = ''; auth(); }); break;
     case 'reset': toast('Không hỗ trợ khôi phục dữ liệu mẫu trong chế độ máy chủ.'); break;
     case 'settings':
-      modal('Cài đặt tài khoản', field('Tên hiển thị', 'name', me().name, 'text', true) + '<div class="notice">Phiên demo không có mật khẩu máy chủ.</div>', d => {
-        me().name = d.name; done('Đã lưu tên hiển thị');
+      modal('Cài đặt tài khoản', field('Tên hiển thị', 'name', me().name, 'text', true) + field('Email', 'email', me().email || '', 'email'), async d => {
+        const updated = await C12Api.patch('/users/me', { displayName: d.name.trim(), email: d.email.trim() || null });
+        C12Api.updateCurrentUser(updated);
+        Object.assign(me(), { ...updated, name: updated.displayName, status: updated.status === 'active' ? 'approved' : updated.status, personId: updated.personId || '' });
+        closeOverlay(); render(); toast('Đã lưu hồ sơ tài khoản.');
       });
       break;
     case 'clear-filter': filters = { month: '', doc: '', level: '' }; render(); break;
@@ -47,10 +50,30 @@ function closeOverlay() {
   setModalScrollLock(false);
   drawerState = null;
   restoreOverlayFocus();
-  if (window.c12PendingRealtimeRefresh && C12Api.authenticated) {
-    window.c12PendingRealtimeRefresh = false;
-    C12Api.loadWorkspace().then(next => { state = next; render(); }).catch(C12Api.report);
-  }
+  flushPendingRealtimeRefresh();
+}
+
+function flushPendingRealtimeRefresh() {
+  if (C12Api.authenticated) window.C12FlushPendingRealtimeRefresh(refreshApiWorkspace);
+}
+
+async function refreshApiWorkspace() {
+  const userId = C12Api.user?.id;
+  if (!userId) return;
+  try {
+    const next = await C12Api.loadWorkspace(() => {
+      if (C12Api.user?.id !== userId) return false;
+      if ($('#overlay')?.childElementCount) {
+        window.c12PendingRealtimeRefresh = true;
+        return false;
+      }
+      return true;
+    });
+    if (next && C12Api.user?.id === userId) {
+      state = next;
+      render();
+    }
+  } catch (error) { C12Api.report(error); }
 }
 
 function restoreOverlayFocus() {
@@ -66,6 +89,7 @@ async function done(message) {
   setModalScrollLock(false);
   render();
   restoreOverlayFocus();
+  flushPendingRealtimeRefresh();
   if (message) toast(message);
   return true;
 }
@@ -84,6 +108,7 @@ function setModalScrollLock(open) {
       if (!document.documentElement.classList.contains('modal-open')) return;
       if (e.key === 'Escape') {
         e.preventDefault();
+        if ($('#overlay form[aria-busy="true"]')) return;
         closeOverlay();
         return;
       }
@@ -114,6 +139,17 @@ if (overlayNode) new MutationObserver(() => setModalScrollLock(overlayNode.child
 // =========================================================
 // YÊU CẦU 8: QUY CHUẨN MODAL & DRAWER THÀNH RIGHT SIDEBAR DRAWER
 // =========================================================
+function C12FormErrorMessage(error, fallback = 'Không thể lưu thay đổi.') {
+  const details = Array.isArray(error?.details) ? error.details.map(item => {
+    const field = Array.isArray(item.path) ? item.path.join('.') : item.field;
+    return [field, item.message].filter(Boolean).join(': ');
+  }).filter(Boolean).join(' · ') : '';
+  const prefix = error?.scope ? `${error.scope} · ${error.code || 'ERROR'}: ` : '';
+  const requestId = error?.requestId ? ` · Mã yêu cầu ${error.requestId}` : '';
+  const authLost = ['AUTH_REQUIRED', 'UNAUTHENTICATED', 'HTTP_401'].includes(error?.code);
+  return `${prefix}${error?.message || fallback}${details ? ` (${details})` : ''}${requestId}${authLost ? ' Bản nháp vẫn được giữ. Hãy đăng nhập lại trước khi lưu tiếp.' : ''}`;
+}
+
 function modal(title, body, onSave, wide = false, saveText = 'Lưu thay đổi') {
   returnFocus = document.activeElement;
   $('#overlay').innerHTML = `<div class="scrim" id="modalScrim">
@@ -140,11 +176,21 @@ function modal(title, body, onSave, wide = false, saveText = 'Lưu thay đổi')
   if (scrim) scrim.onclick = e => { if (e.target === scrim) closeOverlay() };
 
   let f = $('#editForm');
+  const submit = $('#saveForm', f);
+  const error = $('#formError', f);
   f.oninput = () => f.dataset.dirty = 'true';
   f.onsubmit = async e => {
     e.preventDefault();
-    try { await onSave(Object.fromEntries(new FormData(f)), f) }
-    catch (err) { if (f.isConnected && $('#formError')) $('#formError').textContent = err.message }
+    if (submit.disabled) return;
+    submit.disabled = true;
+    f.setAttribute('aria-busy', 'true');
+    error.textContent = '';
+    try { await onSave(Object.fromEntries(new FormData(f)), f); }
+    catch (err) { if (f.isConnected) error.textContent = C12FormErrorMessage(err); }
+    finally {
+      submit.disabled = false;
+      f.removeAttribute('aria-busy');
+    }
   };
   setTimeout(() => $('#overlay input,#overlay select,#overlay textarea,#overlay button')?.focus(), 20);
 }

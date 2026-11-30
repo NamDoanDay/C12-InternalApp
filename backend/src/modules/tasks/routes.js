@@ -236,7 +236,7 @@ export async function createTaskInTransaction(connection, input, auth, requestId
   let resourceId = null;
   if (input.type === 'document') primaryDocumentId = await resolveDocument(connection, input.document, input.documentId, auth.userId, requestId);
   if (input.type === 'resource') resourceId = await resolveResource(connection, input.resource, auth.userId, auth.role);
-  const code = `${group.code}-${Date.now().toString(36).toUpperCase()}-${randomUUID().slice(0, 4).toUpperCase()}`;
+  const code = makeTaskCode(group.code);
   await connection.execute(
     `INSERT INTO tasks (id, task_code, task_type, title, description, workflow_status, management_group_id, primary_document_id, start_at, due_at, custom_table, custom_fields, created_by)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -465,7 +465,11 @@ function resourceIdentity(input) {
   return createHash('sha256').update(canonical).digest('hex');
 }
 
-async function taskAudience(connection, taskId, actorId, assignees = [], groupId = null) {
+export function makeTaskCode(groupCode) {
+  return `${groupCode}-${Date.now().toString(36).toUpperCase()}-${randomUUID().slice(0, 4).toUpperCase()}`;
+}
+
+export async function taskAudience(connection, taskId, actorId, assignees = [], groupId = null) {
   const [rows] = await connection.execute(
     `SELECT DISTINCT u.id FROM app_users u LEFT JOIN people p ON p.id = u.person_id
      WHERE u.status = 'active' AND u.archived_at IS NULL AND (

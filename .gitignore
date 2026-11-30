@@ -8,3 +8,7 @@ secrets/
 storage/
 **/storage/
 *.secret
+.qa/
+tests/e2e/.qa/
+test-results/
+playwright-report/

@@ -65,15 +65,11 @@ async function enterApiWorkspace(user) {
   session = user.id;
   state = emptyWorkspace();
   state.users = [{ ...user, name: user.displayName || user.username, status: 'approved', personId: user.personId || '' }];
-  if (user.mustChangePassword) { render(); return; }
+  if (user.mustChangePassword) { auth(); return; }
   try {
     state = await C12Api.loadWorkspace();
     session = user.id; page = 'home'; location.hash = page;
-    C12Api.connectSocket(async () => {
-      // Coalesce realtime updates while a form/drawer is open to preserve its draft.
-      if ($('#overlay')?.childElementCount > 0) { window.c12PendingRealtimeRefresh = true; return; }
-      try { const next = await C12Api.loadWorkspace(); state = next; render(); } catch (error) { C12Api.report(error); }
-    });
+    C12Api.connectSocket(window.C12RealtimeRefreshHandler(refreshApiWorkspace));
     render();
   } catch (error) { C12Api.report(error); auth(); }
 }
@@ -247,42 +243,50 @@ function docForm(id) {
 function knowledgeDrawer(id) {
   let k = state.knowledge.find(x => x.id === id);
   if (!k) return;
+  const canWrite = admin();
   drawer(k.title, 'Chi tiết tài liệu', `<div class="drawer-body stack" style="padding:20px">
     <span class="chip active">${esc(k.type)}</span>
     <h3 style="color:var(--text-contrast-primary)">Trích yếu</h3>
     <p style="line-height:1.75;color:var(--text-contrast-primary)">${esc(k.summary)}</p>
     <div class="notice">${esc(k.note || 'Tài liệu chuyên môn nội bộ')}</div>
     <h3 style="color:var(--text-contrast-primary)">Tệp đính kèm</h3>
-    ${k.files.map((f, i) => `<div class="flex between"><span class="flex gap">${icon('file')}<a href="${esc(f.data || state.files?.[f.id]?.url || '#')}" download="${esc(f.name)}">${esc(f.name)}</a></span><button class="icon-btn" data-remove-file="${i}" aria-label="Xóa tệp">${icon('trash')}</button></div>`).join('') || '<p class="muted">Chưa có tệp đính kèm.</p>'}
-    <label class="field"><span>Thêm tệp đính kèm (tối đa 2 MB / tệp)</span><input id="attachKnowledge" type="file" multiple></label>
+    ${k.files.map((f, i) => `<div class="flex between">${fileLinks([f])}${canWrite ? `<button class="icon-btn" data-remove-file="${i}" aria-label="Xóa tệp">${icon('trash')}</button>` : ''}</div>`).join('') || '<p class="muted">Chưa có tệp đính kèm.</p>'}
+    ${canWrite ? `<label class="field"><span>Thêm tệp đính kèm (tối đa 2 MB / tệp)</span><input id="attachKnowledge" type="file" multiple></label>
     <div class="flex gap">
       <button class="btn" id="editKnowledge">${icon('edit')}Chỉnh sửa</button>
-      <button class="btn danger" id="deleteKnowledge">${icon('trash')}Xóa bài</button>
-    </div>
+      <button class="btn danger" id="deleteKnowledge">${icon('trash')}Lưu trữ bài</button>
+    </div>` : ''}
   </div>`);
+  if (!canWrite) return;
   $('#editKnowledge').onclick = () => knowledgeForm(id);
-  $('#deleteKnowledge').onclick = () => {
-    if (confirm('Xóa bài kiến thức và tệp đính kèm?')) {
-      state.knowledge = state.knowledge.filter(x => x.id !== id); done('Đã xóa kiến thức');
-    }
+  const path = `/knowledge/${encodeURIComponent(id)}`;
+  $('#deleteKnowledge').onclick = async event => {
+    if (!confirm('Lưu trữ bài kiến thức và giữ liên kết tệp?')) return;
+    const button = event.currentTarget;
+    button.disabled = true;
+    try { await finishWorkspaceMutation(C12Api.post(`${path}/archive`, {}), 'Đã lưu trữ kiến thức.'); }
+    catch (error) { C12Api.report(error); }
+    finally { button.disabled = false; }
   };
-  $$('[data-remove-file]').forEach(e => e.onclick = () => {
-    k.files.splice(Number(e.dataset.removeFile), 1); save(); knowledgeDrawer(id);
+  $$('[data-remove-file]').forEach(button => button.onclick = async () => {
+    button.disabled = true;
+    try {
+      const fileIds = k.files.filter((_, index) => index !== Number(button.dataset.removeFile)).map(file => file.id);
+      await finishWorkspaceMutation(C12Api.patch(path, { version: k.version, fileIds }), 'Đã gỡ liên kết tệp.', () => knowledgeDrawer(id));
+    } catch (error) { C12Api.report(error); }
+    finally { button.disabled = false; }
   });
   $('#attachKnowledge').onchange = async e => {
+    const input = e.currentTarget;
+    input.disabled = true;
     try {
-      for (let f of e.target.files) {
-        if (f.size > 2 * 1024 * 1024) throw Error('Tệp vượt 2 MB. Chọn tệp nhỏ hơn cho prototype.');
-        let data = await new Promise((resolve, reject) => {
-          let fr = new FileReader();
-          fr.onload = () => resolve(fr.result);
-          fr.onerror = reject;
-          fr.readAsDataURL(f);
-        });
-        k.files.push({ name: f.name, data });
-      }
-      save(); knowledgeDrawer(id); toast('Đã thêm tệp đính kèm');
-    } catch (err) { toast(err.message) }
+      if (!C12Api.authenticated) throw Error('Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.');
+      const files = await storeFiles(input.files);
+      if (!input.isConnected || !files.length) return;
+      const fileIds = [...k.files, ...files].map(file => file.id);
+      await finishWorkspaceMutation(C12Api.patch(path, { version: k.version, fileIds }), 'Đã thêm tệp đính kèm.', () => knowledgeDrawer(id));
+    } catch (error) { C12Api.report(error); }
+    finally { input.disabled = false; input.value = ''; }
   };
 }
 
@@ -318,6 +322,23 @@ function knowledgeForm(id) {
   });
 }
 
+async function finishWorkspaceMutation(write, message, onRefreshed) {
+  const overlay = $('#overlay')?.firstElementChild;
+  const result = await write;
+  try {
+    state = await C12Api.loadWorkspace();
+    const sameOverlay = $('#overlay')?.firstElementChild === overlay;
+    if (sameOverlay && overlay) closeOverlay();
+    render();
+    if (sameOverlay) onRefreshed?.();
+    if (message) toast(message);
+  } catch (error) {
+    if ($('#overlay')?.firstElementChild === overlay && overlay) closeOverlay();
+    C12Api.report({ ...error, message: `${message || 'Thay đổi đã được lưu.'} Hãy tải lại trang để đồng bộ. ${error.message}` });
+  }
+  return result;
+}
+
 function personDrawer(id) {
   let p = state.people.find(x => x.id === id);
   if (!p) return;
@@ -330,12 +351,14 @@ function personDrawer(id) {
     ${admin() ? '<div class="flex gap"><button class="btn" id="editPerson">Chỉnh sửa hồ sơ</button><button class="btn danger" id="deletePerson">Xóa nhân sự</button></div>' : '<div class="notice">Chỉ admin được cập nhật nhân sự và cây tổ.</div>'}
   </div>`);
   $('#editPerson')?.addEventListener('click', () => personForm(id));
-  $('#deletePerson')?.addEventListener('click', () => {
+  $('#deletePerson')?.addEventListener('click', async event => {
     if (!admin()) return;
-    if (confirm('Xóa hồ sơ? Tài khoản được giữ và ngắt liên kết.')) {
-      state.people = state.people.filter(x => x.id !== id);
-      state.users.forEach(u => { if (u.personId === id) u.personId = '' });
-      done('Đã xóa hồ sơ');
+    if (confirm('Lưu trữ hồ sơ và gỡ liên kết với tài khoản? Tài khoản và lịch sử công việc vẫn được giữ.')) {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try { await finishWorkspaceMutation(C12Api.post(`/organization/people/${encodeURIComponent(id)}/archive`, { unlinkAccount: true }), 'Đã lưu trữ hồ sơ và gỡ liên kết tài khoản.'); }
+      catch (error) { C12Api.report(error); }
+      finally { button.disabled = false; }
     }
   });
 }
@@ -348,13 +371,20 @@ function personForm(id) {
     ${field('Chức vụ', 'position', p.position, 'text', true)}
     <label class="field"><span>Cấp trong cây tổ</span><select name="rank">${['Lãnh đạo quản lý / phụ trách', 'Chỉ huy tổ', 'Phó chỉ huy', 'Cán bộ / tạm tuyển / hợp đồng'].map((x, i) => `<option value="${i}" ${Number(p.rank) === i ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
     <label class="field"><span>Loại nhân sự</span><select name="type">${['Cán bộ', 'Tạm tuyển', 'Hợp đồng'].map(x => `<option ${p.type === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+    <label class="field"><span>Nhóm chuyên môn</span><select name="groupId">
+      <option value="">Chưa phân nhóm</option>
+      ${state.taskGroups.filter(g => !g.archived).map(g => `<option value="${esc(g.id)}" ${p.groupId === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}
+    </select></label>
     ${field('Email', 'email', p.email, 'email')}
     ${field('Điện thoại', 'phone', p.phone, 'tel')}
     <label class="field span2"><span>Ghi chú</span><textarea name="note">${esc(p.note)}</textarea></label>
-  </div>`, d => {
+  </div>`, async d => {
     if (!admin()) throw Error('Chỉ admin được cập nhật nhân sự.');
-    if (id) Object.assign(p, d); else state.people.push({ id: uid(), ...d });
-    done('Đã lưu hồ sơ');
+    const payload = { name: d.name, positionTitle: d.position, graphLevel: d.rank, personnelType: d.type, email: d.email, phone: d.phone, note: d.note, groupId: d.groupId || null };
+    const write = id
+      ? C12Api.patch(`/organization/people/${encodeURIComponent(id)}`, { ...payload, version: p.version })
+      : C12Api.post('/organization/people', payload);
+    await finishWorkspaceMutation(write, 'Đã lưu hồ sơ.');
   });
 }
 

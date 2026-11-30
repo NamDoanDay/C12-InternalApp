@@ -4,7 +4,7 @@
 // only the server-managed refresh cookie survives a page reload.
 window.C12Api = (() => {
   const base = '/api/v1';
-  let accessToken = '', currentUser = null, csrfToken = '', socket = null, baseline = null, saveInFlight = null;
+  let accessToken = '', currentUser = null, csrfToken = '', socket = null, baseline = null, saveInFlight = null, workspaceSaveProgress = null;
   let refreshInFlight = null;
   const apiError = (message, scope = 'Frontend', code = 'CLIENT_ERROR', details = null) => Object.assign(new Error(message), { scope, code, details });
   const readCookie = name => document.cookie.split(';').map(x => x.trim()).find(x => x.startsWith(`${name}=`))?.slice(name.length + 1) || '';
@@ -33,6 +33,8 @@ window.C12Api = (() => {
     if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
     if (options.body && !(options.body instanceof Blob) && !(options.body instanceof ArrayBuffer)) headers.set('Content-Type', 'application/json');
     const method = (options.method || 'GET').toUpperCase();
+    const trackedWorkspaceWrite = workspaceSaveProgress && !['GET', 'HEAD', 'OPTIONS'].includes(method) && !path.startsWith('/auth/');
+    if (trackedWorkspaceWrite) workspaceSaveProgress.attempted++;
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && path.startsWith('/auth/')) {
       csrfToken ||= decodeURIComponent(readCookie('csrf_token'));
       if (csrfToken) headers.set('X-CSRF-Token', csrfToken);
@@ -42,12 +44,13 @@ window.C12Api = (() => {
     catch (cause) { throw apiError('Không kết nối được API. Kiểm tra dịch vụ backend và tải lại trang.', 'Backend', 'NETWORK_UNAVAILABLE', cause?.message); }
     if (response.status === 401 && retry && path !== '/auth/login' && path !== '/auth/refresh') {
       if (await refresh()) return request(path, options, false);
-      accessToken = ''; currentUser = null;
+      clearSession();
     }
     if (!response.ok) {
       const body = await response.json().catch(() => null), error = body?.error || {};
       throw Object.assign(apiError(error.message || `Yêu cầu thất bại (${response.status}).`, error.scope || 'Backend', error.code || `HTTP_${response.status}`, error.details || null), { requestId: body?.requestId || error.requestId || '' });
     }
+    if (trackedWorkspaceWrite) workspaceSaveProgress.succeeded++;
     if (response.status === 204) return null;
     if (/application\/json/i.test(response.headers.get('content-type') || '')) return response.json();
     return response;
@@ -55,22 +58,33 @@ window.C12Api = (() => {
 
   async function refresh() {
     if (refreshInFlight) return refreshInFlight;
+    csrfToken = decodeURIComponent(readCookie('csrf_token'));
+    if (!csrfToken) return false;
     refreshInFlight = (async () => {
-      csrfToken = decodeURIComponent(readCookie('csrf_token'));
-      if (!csrfToken) return false;
       try {
         const result = await request('/auth/refresh', { method: 'POST', headers: { 'X-CSRF-Token': csrfToken } }, false);
-        acceptSession(result.data); return true;
-      } catch { accessToken = ''; currentUser = null; return false; }
-      finally { refreshInFlight = null; }
+        acceptSession(result.data);
+        return true;
+      } catch {
+        clearSession();
+        return false;
+      } finally {
+        refreshInFlight = null;
+      }
     })();
     return refreshInFlight;
+  }
+
+  function clearSession() {
+    accessToken = ''; currentUser = null; csrfToken = ''; baseline = null;
+    socket?.disconnect(); socket = null;
   }
 
   function acceptSession(data) {
     accessToken = data.accessToken;
     csrfToken = data.csrfToken || decodeURIComponent(readCookie('csrf_token'));
     currentUser = data.user;
+    if (socket) socket.auth = { token: accessToken };
     return currentUser;
   }
 
@@ -80,11 +94,11 @@ window.C12Api = (() => {
   }
   async function logout() {
     try { await request('/auth/logout', { method: 'POST', body: '{}' }, false); }
-    finally { accessToken = ''; currentUser = null; csrfToken = ''; socket?.disconnect(); socket = null; }
+    finally { clearSession(); }
   }
   async function changePassword(currentPassword, newPassword) {
     await request('/auth/password', { method: 'PUT', body: JSON.stringify({ currentPassword, newPassword }) }, false);
-    accessToken = ''; currentUser = null;
+    clearSession();
   }
   async function uploadFile(file) {
     const result = await request('/files', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name), 'X-File-Media-Type': file.type || 'application/octet-stream' }, body: file });
@@ -146,15 +160,19 @@ window.C12Api = (() => {
       attachments: item.files || [], comments: [], revisions: [], aliases: [], resourceData: null };
   }
 
-  async function loadWorkspace() {
+  async function loadWorkspace(shouldApply = () => true) {
     if (!currentUser) throw apiError('Đăng nhập để tải dữ liệu.', 'Backend', 'AUTH_REQUIRED');
-    const [documents, tasks, resources, groups, people, knowledge, notifications] = await Promise.all([
-      all('/documents'), all('/tasks'), all('/resources'), get('/organization/groups'), get('/organization/people'), all('/knowledge'), all('/notifications')
+    const userId = currentUser.id;
+    const [documents, tasks, resources, groups, organization, knowledge, notifications] = await Promise.all([
+      all('/documents'), all('/tasks'), all('/resources'), get('/organization/groups'), request('/organization/people'), all('/knowledge'), all('/notifications')
     ]);
+    const people = organization.data;
+    if (currentUser?.id !== userId) throw apiError('Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại.', 'Backend', 'AUTH_REQUIRED');
     let users = [{ ...currentUser, name: currentUser.displayName, status: 'approved', personId: currentUser.personId || '' }];
     let registrations = [];
     if (currentUser.role === 'admin') {
       const [accountResponse, pendingResponse] = await Promise.all([request('/admin/users'), request('/admin/registrations')]);
+      if (currentUser?.id !== userId) throw apiError('Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại.', 'Backend', 'AUTH_REQUIRED');
       users = accountResponse.data.map(user => ({ ...user, name: user.displayName, status: user.status === 'active' ? 'approved' : user.status === 'pending' ? 'pending' : user.status, personId: user.personId || '' }));
       registrations = pendingResponse.data || [];
     }
@@ -169,12 +187,13 @@ window.C12Api = (() => {
     const resourceAppendixSchemas = {};
     for (const resource of mappedResources) for (const [documentId, appendix] of Object.entries(resource.documentAppendices)) resourceAppendixSchemas[documentId] = [...new Set([...(resourceAppendixSchemas[documentId] || []), ...(appendix.columns || [])])];
     const workspace = {
-      version: 7, users, people: people.map(person => ({ ...person, position: person.positionTitle || '', rank: Number(person.graphLevel) || 3, type: person.personnelType || 'Cán bộ' })),
+      version: 7, users, people: people.map(person => ({ ...person, position: person.positionTitle || '', rank: /^[0-3]$/.test(person.graphLevel ?? '') ? Number(person.graphLevel) : 3, type: person.personnelType || 'Cán bộ' })),
       taskGroups: groups.map(group => ({ ...group, archived: false })), tasks: mappedTasks,
       documents: mappedDocs, docs: mappedDocs, officials: mappedDocs, resourceRecords: mappedResources,
       resourceAppendixSchemas, resourcePrivateColumns: [...new Set(mappedResources.flatMap(resource => resource.hardwareColumns.slice(1)))], tableColumns: [], rows: [], schemas: {}, knowledge: knowledge.map(item => ({ ...item, no: item.documentNumber || '', type: item.documentType || '', level: item.issuingLevel || '', agency: item.issuingAgency || '', date: item.issueDate || '', content: item.body || '', relatedDocumentIds: item.relatedDocumentIds || [], related: item.relatedDocumentIds || [], files: item.files || [] })),
-      notifications: notifications.map(item => ({ ...item, recipientId: currentUser.id, read: Boolean(item.readAt), title: item.type || 'Thông báo', body: item.message || '' })), files: {}, counters: {}, orgAudit: [], accountRegistrations: registrations
+      notifications: notifications.map(item => ({ ...item, recipientId: currentUser.id, read: Boolean(item.readAt), title: item.type || 'Thông báo', body: item.message || '', at: item.createdAt, taskId: item.entityType === 'task' ? item.entityId : null })), files: {}, counters: {}, orgAudit: (organization.history || []).slice().reverse(), accountRegistrations: registrations
     };
+    if (!shouldApply()) return null;
     baseline = structuredClone(workspace);
     return workspace;
   }
@@ -188,7 +207,7 @@ window.C12Api = (() => {
     registeredDocumentIds: (item.registeredDocumentIds || []).map(id => idMap.get(id) || id),
     assetDocumentIds: (item.assetDocumentIds || item.exchangeDocumentIds || []).map(id => idMap.get(id) || id),
     taskIds: item.taskIds || [], fileIds: (item.attachments || []).map(file => file.id).filter(Boolean),
-    appendices: Object.fromEntries(Object.entries(item.documentAppendices || {}).map(([documentId, app]) => [idMap.get(documentId) || documentId, {
+    appendices: Object.fromEntries(Object.entries(item.documentAppendices || {}).filter(([documentId]) => (item.registeredDocumentIds || []).includes(documentId)).map(([documentId, app]) => [idMap.get(documentId) || documentId, {
       columns: app.columns || [], sharedHardwareRowCount: item.sharedHardwareRowCount || app.rows?.length || 0,
       sharedRows: app.rows || [], privateRows: app.privateRows || []
     }]))
@@ -196,6 +215,8 @@ window.C12Api = (() => {
   async function persistWorkspace(next) {
     if (!accessToken || !currentUser) throw apiError('Phiên đăng nhập đã hết hạn.', 'Backend', 'AUTH_REQUIRED');
     if (saveInFlight) await saveInFlight;
+    const progress = { attempted: 0, succeeded: 0 };
+    workspaceSaveProgress = progress;
     saveInFlight = (async () => {
       if (!baseline) baseline = structuredClone(await loadWorkspace());
       const before = baseline, ids = new Map();
@@ -225,15 +246,12 @@ window.C12Api = (() => {
       for (const item of next.people || []) {
         const old = byId(before.people, item.id), payload = { name: item.name, positionTitle: item.positionTitle || item.position || '', graphLevel: String(item.graphLevel || item.rank || ''), personnelType: item.personnelType || item.type || '', email: item.email || '', phone: item.phone || '', note: item.note || '' };
         if (old && !changed(old, item)) continue;
+        if (!old || (item.groupId || null) !== (old.groupId || null)) payload.groupId = ids.get(item.groupId) || item.groupId || null;
         if (!old) {
           const created = await post('/organization/people', payload); ids.set(item.id, created.id);
-          if (item.groupId) await post(`/organization/people/${encodeURIComponent(created.id)}/group`, { groupId: ids.get(item.groupId) || item.groupId });
         }
         else if (item.archived && !old.archived) await post(`/organization/people/${encodeURIComponent(item.id)}/archive`, {});
-        else {
-          await patch(`/organization/people/${encodeURIComponent(item.id)}`, { ...payload, version: old.version });
-          if ((item.groupId || null) !== (old.groupId || null)) await post(`/organization/people/${encodeURIComponent(item.id)}/group`, { groupId: ids.get(item.groupId) || item.groupId || null });
-        }
+        else await patch(`/organization/people/${encodeURIComponent(item.id)}`, { ...payload, version: old.version });
       }
       for (const group of pendingGroupLeads) {
         await patch(`/organization/groups/${encodeURIComponent(group.id)}`, { leadPersonId: ids.get(group.leadPersonId) || group.leadPersonId, version: group.version });
@@ -280,19 +298,41 @@ window.C12Api = (() => {
       if (readIds.length) await post('/notifications/read', { notificationIds: readIds });
       return await loadWorkspace();
     })();
-    try { return await saveInFlight; } finally { saveInFlight = null; }
+    try { return await saveInFlight; }
+    catch (error) {
+      const uncertainNetworkWrite = error.code === 'NETWORK_UNAVAILABLE' && progress.attempted > progress.succeeded;
+      if (progress.succeeded || uncertainNetworkWrite) {
+        error.partialSave = { succeeded: progress.succeeded, outcomeUncertain: uncertainNetworkWrite };
+        error.message = `Lưu workspace dừng giữa chừng sau ${progress.succeeded} thao tác thành công${uncertainNetworkWrite ? '; kết quả thao tác cuối chưa xác định do mất kết nối' : ''}. Bản nháp vẫn được giữ. Hãy tải lại để đồng bộ trước khi thử tiếp.`;
+      }
+      throw error;
+    } finally { workspaceSaveProgress = null; saveInFlight = null; }
   }
 
   function connectSocket(onEvent) {
     if (!accessToken || typeof window.io !== 'function') return;
     socket?.disconnect();
     socket = window.io({ auth: { token: accessToken }, transports: ['websocket', 'polling'] });
-    const events = ['task.created','task.updated','task.archived','task.restored','task.comment.created','resource.created','resource.updated','resource.archived','resource.restored','document.created','document.updated','document.archived','document.restored','group.created','group.updated','group.archived','group.restored','person.created','person.updated','person.archived','person.restored','knowledge.created','knowledge.updated','knowledge.archived','knowledge.restored','notification.created','notification.read'];
-    events.forEach(name => socket.on(name, payload => onEvent?.(name, payload)));
+    const acceptsSocketEvent = window.C12EventGate?.(512) || (() => true);
+    const events = ['task.created','task.updated','task.archived','task.restored','task.comment.created','resource.created','resource.updated','resource.archived','resource.restored','document.created','document.updated','document.archived','document.restored','group.created','group.updated','group.archived','group.restored','person.created','person.updated','person.archived','person.restored','knowledge.created','knowledge.updated','knowledge.archived','knowledge.restored','user.created','user.updated','user.approved','user.rejected','user.archived','user.restored','user.password.reset','user.password.changed','user.registered','notification.created','notification.read','file.uploaded','file.archived','file.restored'];
+    events.forEach(name => socket.on(name, payload => {
+      if (acceptsSocketEvent(payload?.eventId)) onEvent?.(name, payload);
+    }));
+    // Re-fetch after initial connect and reconnect so transient/disconnected events cannot leave stale state.
+    socket.on('connect', () => onEvent?.('socket.reconnected', null));
     socket.on('connect_error', () => {});
   }
 
   return { request, get, post, patch, all, login, logout, changePassword, uploadFile, downloadFile, taskPayload, refresh, loadWorkspace, persistWorkspace, connectSocket,
     get user() { return currentUser; }, get authenticated() { return Boolean(accessToken && currentUser); }, report,
-    setSession(data) { acceptSession(data); } };
+    setSession(data) { acceptSession(data); },
+    updateCurrentUser(data) {
+      currentUser = { ...currentUser, ...data };
+      const savedProfile = baseline?.users?.find(user => String(user.id) === String(currentUser.id));
+      if (savedProfile) Object.assign(savedProfile, {
+        displayName: currentUser.displayName, name: currentUser.displayName, email: currentUser.email,
+        personId: currentUser.personId || ''
+      });
+      return currentUser;
+    } };
 })();

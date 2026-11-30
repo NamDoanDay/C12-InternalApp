@@ -18,12 +18,6 @@ export function taskScopeSql(role, userId, personId) {
       OR EXISTS (
         SELECT 1 FROM task_assignees ta
         JOIN app_users au ON au.id = ta.user_id AND au.archived_at IS NULL
-        JOIN person_group_memberships pgm ON pgm.person_id = au.person_id AND pgm.valid_to IS NULL
-        WHERE ta.task_id = t.id AND ta.ended_at IS NULL AND pgm.group_id = t.management_group_id
-      )
-      OR EXISTS (
-        SELECT 1 FROM task_assignees ta
-        JOIN app_users au ON au.id = ta.user_id AND au.archived_at IS NULL
         JOIN person_group_memberships assignee_group ON assignee_group.person_id = au.person_id AND assignee_group.valid_to IS NULL
         JOIN person_group_memberships caller_group ON caller_group.group_id = assignee_group.group_id AND caller_group.person_id = ? AND caller_group.valid_to IS NULL
         WHERE ta.task_id = t.id AND ta.ended_at IS NULL

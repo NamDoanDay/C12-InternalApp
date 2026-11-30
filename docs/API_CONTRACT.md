@@ -1,6 +1,6 @@
 # Hợp đồng Frontend – Backend
 
-Trạng thái 28/11/2026: **auth/account, task, document, resource, group/person, knowledge, file API, Swagger UI và Socket.IO outbox relay đã có code; frontend chưa chuyển sang API; notification API chưa có; Docker/Nginx chưa có**. Integration suite cần chạy lại sau khi mở rộng sang organization/files/realtime. Nghiệp vụ xem [SPEC.md](SPEC.md), phân quyền xem [PERMISSIONS.md](PERMISSIONS.md).
+Trạng thái code hiện tại cần đối chiếu với checklist `docs/IMPLEMENTATION_PLAN.md`: auth/account, task, document, resource, group/person, knowledge, file, notification APIs, Swagger UI và Socket.IO outbox relay đã có code; frontend API client và Socket.IO integration cũng đã có. OpenAPI có DTO/query/policy/error metadata và structural tests; kiểm thử chưa đối chiếu từng field với mọi runtime serializer. Relay dùng durable lease/claim, retry backoff, dead-letter và admin diagnostics; frontend có eventId dedupe và refresh sau connect/reconnect. Root chạy backend integration suite trên MySQL 8.4 tmpfs-only biệt lập đạt 23/23; Phase 3 và Phase 4 đã nghiệm thu theo phạm vi checklist. Ma trận kiểm thử âm riêng cho pending/inactive account trên từng loại event còn là hardening bổ sung, không chặn nghiệm thu. Nghiệp vụ xem [SPEC.md](SPEC.md), phân quyền xem [PERMISSIONS.md](PERMISSIONS.md).
 
 ## 1. Quy ước chung
 
@@ -9,7 +9,7 @@ Trạng thái 28/11/2026: **auth/account, task, document, resource, group/person
 - Thành công: `{ data, meta?: { requestId, version } }`. Tạo trả `201`; cập nhật `200`; archive/restore trả `200`; không dùng HTTP `DELETE` cho entity nghiệp vụ vì phải bảo toàn liên kết.
 - Mọi ghi nhận `actorId` từ access JWT, không từ body. Body update gửi `version` hiện biết; version cũ nhận `409 CONFLICT`.
 - Upload hiện nhận body `application/octet-stream` tối đa 2 MiB; tên qua `x-file-name`, MIME cho phép qua `x-file-media-type`. API trả metadata, không trả base64 trong task/resource.
-- Tất cả response được mô tả trong OpenAPI; Swagger UI nội bộ tại `/api/docs`, OpenAPI JSON tại `/api/openapi.json`. Production có thể khóa Swagger bằng cấu hình.
+- Swagger UI nội bộ tại `/api/docs`, OpenAPI JSON tại `/api/openapi.json`. OpenAPI mô tả route inventory, success DTO refs, binary response, request schemas, query names, auth/policy metadata và common error refs. Structural tests không xác minh field-by-field giữa mọi DTO và runtime serializer hoặc đầy đủ mọi query constraint; đây là giới hạn coverage không chặn nghiệm thu Phase 3. Production hiện giới hạn docs admin-only.
 
 ## 2. Thành công, lỗi và mã HTTP
 
@@ -55,6 +55,7 @@ DB constraint/transaction errors được ánh xạ sang code an toàn (`DATABAS
 | GET | `/auth/me` | User/Person/role hiện tại và `mustChangePassword` |
 | PUT | `/auth/password` | Đổi mật khẩu; bắt buộc nếu `mustChangePassword=true` |
 | POST | `/registrations` | Đăng ký public → pending; chỉ trả thông tin tối thiểu |
+| PATCH | `/users/me` | Người dùng hiện tại sửa tên hiển thị/email của chính mình; role/person link không nhận từ client |
 | GET | `/admin/registrations` | Admin xem pending |
 | POST | `/admin/registrations/{id}/approve` | Admin duyệt và liên kết/tạo Person |
 | POST | `/admin/registrations/{id}/reject` | Admin từ chối, giữ lịch sử |
@@ -73,10 +74,10 @@ Các request/response chính mang `{ version }`; chi tiết field bắt buộc l
 | PATCH | `/users/{id}` | Admin sửa role/status/person link; audit |
 | POST | `/users/{id}/archive`, `/users/{id}/restore` | Admin; ngừng/khôi phục login, giữ links |
 | POST | `/users/{id}/reset-password` | Admin đặt password tạm, bắt đổi lần sau |
-| GET | `/organization/people` | User đọc danh sách nhân sự; hỗ trợ `q` |
-| POST/PATCH | `/organization/people`, `/organization/people/{id}` | Admin tạo/sửa Person |
-| POST | `/organization/people/{id}/archive`, `/organization/people/{id}/restore` | Admin; giữ User/task/group links |
-| POST | `/organization/people/{id}/group` | Admin chuyển Person sang nhóm/không nhóm, ghi membership lịch sử; task assignment không đổi |
+| GET | `/organization/people` | User đọc danh sách nhân sự, hỗ trợ `q`. Trả thêm `history` gồm 100 lần chuyển nhóm gần nhất. Chỉ admin nhận chi tiết mã task đã đổi. |
+| POST/PATCH | `/organization/people`, `/organization/people/{id}` | Admin tạo/sửa Person. Gửi thêm `groupId` để lưu hồ sơ và điều chuyển nhóm trong cùng transaction. `null` bỏ nhóm. |
+| POST | `/organization/people/{id}/archive`, `/organization/people/{id}/restore` | Admin lưu trữ/khôi phục Person, giữ lịch sử. Thao tác “Xóa nhân sự” gửi `unlinkAccount: true` khi archive để đồng thời gỡ liên kết tài khoản và giữ User/task. |
+| POST | `/organization/people/{id}/group` | Admin chuyển Person sang nhóm/không nhóm, có thể gửi `version` để kiểm tra xung đột. Transaction giữ assignee, ghi lịch sử và cấp lại mã cho task đang hoạt động có một người nhận và thuộc nhóm quản lý khác. Task thường và task nhiều người nhận giữ mã. |
 | GET | `/organization/groups` | User đọc nhóm và quân số |
 | POST/PATCH | `/organization/groups`, `/organization/groups/{id}` | Admin tạo/sửa group/name/code/lead |
 | POST | `/organization/groups/{id}/archive`, `/organization/groups/{id}/restore` | Admin; archive kết thúc membership hiện tại, lịch sử giữ nguyên |
@@ -101,15 +102,18 @@ Các request/response chính mang `{ version }`; chi tiết field bắt buộc l
 | Method | Route | Ý nghĩa |
 |---|---|---|
 | GET/POST | `/resources` | List có quyền view, filter `q`, `documentId`, `assignedToMe`, paging; tạo Resource; có thể nhận `createTask` atomically |
-| GET/PATCH | `/resources/{id}` | Chi tiết/cập nhật hệ thống, link văn bản/task, custom fields, files, appendix; version check |
+| GET/PATCH | `/resources/{id}` | Chi tiết/cập nhật hệ thống, liên kết, trường tùy chỉnh, tệp và phụ lục. PATCH kiểm tra `version`, hỗ trợ `createTask: true` cùng `task` trong một transaction và trả `taskId` của công việc vừa tạo hoặc `null`. |
+| POST | `/resources/private-columns` | Thêm một cột riêng vào danh sách `resources: [{id, version}]` trong cùng transaction. Kiểm tra quyền và phiên bản từng tài nguyên rồi trả `updatedCount`. |
 | POST | `/resources/{id}/archive`, `/resources/{id}/restore` | Ngừng/khôi phục; giữ resource-task/document links |
 | GET | `/resources/{id}/history` | Revision Resource và Task liên kết mà caller được xem |
 | PATCH | `/resources/{id}/appendices/{documentId}` | Cập nhật hàng chung/riêng cho đúng Công văn và Resource |
 | PATCH | `/resources/{id}/appendices/{documentId}/schema` | Thay cấu trúc cột động, kiểm tra resource `version` và schema `schemaVersion` |
 | GET | `/resources/appendix-defaults/{documentId}` | Lấy schema mặc định của Công văn |
-| GET | `/resources/export.xlsx` | XLSX toàn bộ resource theo cùng filter/quyền UI; response file download |
+| GET | `/resources/export.xlsx` | XLSX theo bộ lọc và quyền của bảng; header hai tầng theo Công văn và hàng chung/riêng, gộp ô định danh/liên kết, trả tệp tải xuống |
 
-Appendix payload có `columns`, `sharedRows`, `privateRows`; schema giới hạn 100 cột/500 hàng. 952/4651 dùng cấu trúc hiện hành; Công văn khác mặc định 6 cột `vGPU`, `RAM (GB)`, các Disk Block/File/Object và `License`. Công văn tạo mới hoặc liên kết Resource được tự khởi tạo schema. Xóa cột khỏi schema không xóa dữ liệu cũ trong JSON. Bỏ liên kết kết thúc bằng `ended_at`, không hard-delete.
+POST và PATCH Resource nhận `quickAssetDocument` tùy chọn. API ấn định loại Văn bản cấp tài nguyên, tái sử dụng văn bản còn hoạt động nếu trùng số đã chuẩn hóa và trả các ID liên kết tại `assetDocumentIds`. Quyền tạo văn bản và thay đổi tệp tuân theo quyền danh mục. Catalog, liên kết và tài nguyên được ghi trong cùng transaction. Tệp upload có thể được chuẩn bị trước khi lưu.
+
+Appendix payload có `columns`, `sharedRows`, `privateRows`; schema giới hạn 100 cột/500 hàng. Resource trả riêng `appendices[*].version` cho dữ liệu hàng và `appendices[*].schemaVersion` cho cấu trúc cột. 952/4651 dùng cấu trúc hiện hành; Công văn khác mặc định 6 cột `vGPU`, `RAM (GB)`, các Disk Block/File/Object và `License`. Công văn tạo mới hoặc liên kết Resource được tự khởi tạo schema. Xóa cột khỏi schema không xóa dữ liệu cũ trong JSON. Bỏ liên kết kết thúc bằng `ended_at`, không hard-delete.
 
 ### Documents, Knowledge, files, notifications
 
@@ -131,7 +135,7 @@ Tạo Resource có thể nhận `createTask: true` cùng payload task; Resource,
 
 ### Search và export
 
-- `GET /search?q=...`: ở phiên bản đầu tìm task như global search hiện tại; chỉ trả task được phép xem.
+- Route global search `/search` hiện chỉ là hợp đồng mục tiêu, chưa được mount trong backend; frontend dùng các bộ lọc list task/văn bản/tài nguyên đã có. Chỉ thêm route này sau khi cập nhật plan và triển khai.
 - `GET /resources/export.xlsx` nhận đúng filter của bảng (query, Công văn/Văn bản, phạm vi assigned-to-me); không chỉ export page hiện tại. Server tạo XLSX hợp lệ và đặt `Content-Disposition` UTF-8.
 - Không có export task nếu chưa có yêu cầu nghiệp vụ mới. Task appendix import vẫn preview ở frontend; chuẩn hóa payload, upload file và persist bằng task/resource API.
 
@@ -165,12 +169,16 @@ Các event phiên bản đầu:
 | `task.created`, `task.updated`, `task.archived`, `task.restored` | user được phép xem task theo ACL tại lúc ghi | Refetch/upsert list nếu filter còn khớp; giữ form đang mở |
 | `task.comment.created` | người được xem task | Refetch comments/history và unread indicator |
 | `resource.created`, `resource.updated`, `resource.archived`, `resource.restored` | user được phép xem Resource (hiện toàn role) | Refetch row/detail/export counts |
-| `document.created`, `document.updated`, `document.archived`, `document.restored` | authenticated user; không chứa dữ liệu nhạy cảm | Refetch catalog và appendix group schema |
-| `knowledge.*`, `person.*`, `group.*`, `user.*` | người có quyền admin hoặc user bị ảnh hưởng | Refetch phần UI có quyền |
+| `document.created`, `document.updated`, `document.archived`, `document.restored` | mọi user active, chưa archive; không chứa dữ liệu nhạy cảm | Refetch catalog và appendix group schema |
+| `knowledge.*`, `person.*`, `group.*` | mọi tài khoản đang hoạt động; các API đọc tương ứng hiện cho mọi user đã xác thực đọc danh mục/kiến thức/nhóm/nhân sự | Refetch phần UI có quyền; payload chỉ mang ID, không chứa dữ liệu hồ sơ |
+| `user.registered`, `user.created`, `user.updated`, `user.approved`, `user.rejected`, `user.archived`, `user.restored`, `user.password.reset`, `user.password.changed` | admin đang hoạt động và tài khoản bị ảnh hưởng; payload chỉ có ID | Refetch danh sách tài khoản/đăng ký có quyền; không phát thông tin mật khẩu |
 | `notification.created`, `notification.read` | chủ notification | Cập nhật badge/drawer |
+| `file.uploaded`, `file.archived`, `file.restored` | uploader/admin khi file chưa liên kết; người có quyền với entity khi đã liên kết | Refetch file links/attachments; không phát bytes hoặc nội dung nhạy cảm |
 
-Tên event chỉ phát sau DB commit. Transaction ghi outbox row và audience recipients; relay đọc outbox, phát vào room user đã xác định, rồi đánh dấu delivered. Retry dùng `eventId` ổn định; client dedupe event và vẫn refetch API. UI phải giữ draft form/modal, không ghi đè giá trị đang nhập khi nhận event. Thay đổi không phát event trước commit; lỗi ghi DB không phát event.
+Audience cho danh mục văn bản, kiến thức, nhóm và nhân sự theo quyền đọc hiện tại: các GET tương ứng không yêu cầu admin, nên event phát tới mọi tài khoản active, chưa archive để danh sách đã tải có thể refetch. Recipient queries loại pending/rejected/inactive; Socket handshake cũng từ chối user phải đổi mật khẩu trước khi vào app. Task và tệp chỉ liên kết với task vẫn bị giới hạn theo task scope; file gắn Resource/Văn bản/Knowledge theo quyền đọc của entity đó. Integration suite MySQL 8.4 tmpfs-only mới nhất đạt 23/23: kiểm tra recipient active regular/outsider cho document/knowledge/group/person, outsider task detail/list/summary không nhận dữ liệu, file theo quyền entity/task và file được giữ/tải xuống sau resource restore. Có negative assertion rejected-user cho document; negative cases pending/inactive trên từng event family chưa được lặp riêng vì các route dùng cùng predicate active/non-archived. Đây là hardening coverage không chặn Phase 4.
+
+Yêu cầu kiến trúc: outbox và audience được ghi cùng transaction nghiệp vụ; claim/attempt/lease được commit trước khi relay phát; client dedupe bằng `eventId`, refetch API sau reconnect; UI không ghi đè draft đang mở. **Semantics hiện tại:** delivery là at-least-once từ relay tới Socket.IO room của recipient đang kết nối; process chết sau emit nhưng trước ACK DB có thể khiến event phát lại với cùng `eventId`. Client dedupe bounded trong phiên và reconnect refetch để hội tụ state; không cam kết exactly-once hoặc giao event trực tiếp cho client đang offline. Retry dùng backoff có giới hạn; event vượt max attempts vào dead-letter. Admin `GET /admin/ops/outbox` xem counts và dead letters gần đây. Integration suite mới nhất đạt 23/23 trên MySQL 8.4 tmpfs-only; Phase 4 đã hoàn tất theo phạm vi đã chốt. Kiểm thử negative cho pending/inactive trên từng họ event là hardening coverage còn thiếu, trong khi predicate recipient active/non-archived và negative rejected-document đã được kiểm tra.
 
 ## 7. Swagger/OpenAPI
 
-OpenAPI mô tả mọi route, schemas, enums, response status, role/policy, cookie/bearer auth, event names và ví dụ lỗi. CI kiểm tra spec parse/contract; không để Swagger suy diễn từ code thiếu annotation. Swagger UI chỉ bật cho mạng nội bộ/dev hoặc yêu cầu auth admin trong môi trường production.
+Code OpenAPI nằm ở `backend/src/openapi.js`. Bản hiện tại mô tả chính xác method/path inventory, concrete success DTO refs, binary XLSX/file responses, request schemas cho luồng ghi, query names, global/public auth, `x-auth`/`x-policy` và common error responses. OpenAPI unit tests đạt 6/6; backend integration suite mới nhất đạt 23/23 trên MySQL 8.4 tmpfs-only biệt lập. Coverage tests kiểm tra cấu trúc schema/metadata và tham chiếu hợp đồng, chưa so khớp mọi field với tất cả runtime serializers hoặc kiểm mọi giá trị query constraint; đây là giới hạn non-blocking được ghi nhận trong Phase 3. Swagger UI hiện giới hạn cho admin trong production.

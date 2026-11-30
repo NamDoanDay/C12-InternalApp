@@ -1,10 +1,16 @@
 {
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/cli": "^4.3.5",
     "tailwindcss": "^4.3.5"
   },
   "scripts": {
     "build:css": "tailwindcss -i frontend/css/app.css -o frontend/assets/app.css --minify",
-    "watch:css": "tailwindcss -i frontend/css/app.css -o frontend/assets/app.css --watch"
+    "watch:css": "tailwindcss -i frontend/css/app.css -o frontend/assets/app.css --watch",
+    "test:e2e": "playwright test --config tests/e2e/playwright.config.js",
+    "test:e2e:qa": "powershell -NoProfile -ExecutionPolicy Bypass -File tests/e2e/run-qa.ps1",
+    "test:e2e:lifecycle": "powershell -NoProfile -ExecutionPolicy Bypass -File tests/e2e/run-lifecycle-qa.ps1",
+    "test:e2e:backup-restore": "powershell -NoProfile -ExecutionPolicy Bypass -File tests/e2e/run-backup-restore-qa.ps1",
+    "test:e2e:mysql-integration": "powershell -NoProfile -ExecutionPolicy Bypass -File tests/e2e/run-mysql-integration-qa.ps1"
   }
 }

@@ -226,20 +226,10 @@ function syncNav() {
 window.addEventListener('resize', syncNav);
 
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') {
-    if ($('#overlay').innerHTML) closeOverlay();
-    else if ($('#resourcePanel')?.classList.contains('fullscreen')) $('#resourcePanel').classList.remove('fullscreen');
-  }
+  if (e.key === 'Escape' && !$('#overlay').childElementCount) $('#resourcePanel')?.classList.remove('fullscreen');
   if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
     e.preventDefault();
     $('#globalSearch')?.focus();
-  }
-  if (e.key === 'Tab' && $('#overlay').innerHTML) {
-    let focus = $$('button:not(:disabled),input:not(:disabled),select,textarea,a[href]', $('#overlay')).filter(x => x.offsetParent !== null);
-    if (focus.length) {
-      if (e.shiftKey && document.activeElement === focus[0]) { e.preventDefault(); focus.at(-1).focus() }
-      else if (!e.shiftKey && document.activeElement === focus.at(-1)) { e.preventDefault(); focus[0].focus() }
-    }
   }
 });
 
