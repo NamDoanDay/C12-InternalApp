@@ -99,6 +99,8 @@ Các request/response chính mang `{ version }`; chi tiết field bắt buộc l
 
 ### Resources, dynamic appendix và Excel
 
+Demo cấp phát thực tế dùng `PATCH /resources/{id}/actual-allocations/{documentId}` với `version`, `schemaVersion`, và `rows` gồm `sourceKey` dạng `shared:<index>` hoặc `private:<index>`, `actual` và `remaining`. Hàng nguồn dùng vị trí trong mỗi tập hàng của phụ lục, các thao tác thêm hàng hiện hành nối vào cuối tập. API trả 409 nếu phiên bản cũ. GET Resource giữ cả bản ghi demo chưa có khóa ở `appendices[documentId].actualRows`. Ghi số thực tế không đổi phụ lục. Sửa ô nguồn trong cả hai tab dùng API phụ lục hiện hành. Thay đổi thành công phát `resource.updated` qua outbox.
+
 | Method | Route | Ý nghĩa |
 |---|---|---|
 | GET/POST | `/resources` | List có quyền view, filter `q`, `documentId`, `assignedToMe`, paging; tạo Resource; có thể nhận `createTask` atomically |

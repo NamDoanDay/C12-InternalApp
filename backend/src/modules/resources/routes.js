@@ -16,7 +16,19 @@ const appendixSchema = z.object({
   sharedRows: z.array(jsonRecord).max(500), privateRows: z.array(jsonRecord).max(500)
 }).strict();
 const appendixUpdateSchema = appendixSchema.extend({ version: z.number().int().positive() }).strict();
-const appendixSchemaInput = z.object({ columns: z.array(z.string().trim().min(1).max(120)).max(100) }).strict();
+const columnNames = z.array(z.string().trim().min(1).max(120)).max(100);
+const appendixSchemaInput = z.object({ columns: columnNames, numericColumns: columnNames.optional() }).strict();
+const allocationValues = z.record(z.string().min(1).max(120), z.union([z.number().min(0).max(Number.MAX_SAFE_INTEGER), z.string().max(2000)]));
+const allocationInput = z.object({
+  version: z.number().int().positive(),
+  schemaVersion: z.number().int().positive(),
+  rows: z.array(z.object({
+    sourceKey: z.string().regex(/^(shared|private):(?:0|[1-9]\d{0,3})$/),
+    actual: allocationValues,
+    remaining: allocationValues
+  }).strict()).max(1000)
+}).strict();
+const numericAllocationColumn = (name, numericColumns) => numericColumns.includes(name) || /^(v?cpu|v?gpu|ram|disk)(\b|\s)/i.test(name);
 const privateColumnInput = z.object({
   name: z.string().trim().min(1).max(120).refine(name => !['STT', 'Tên tài nguyên', 'Văn bản nguồn'].includes(name)),
   resources: z.array(z.object({ id: z.string().uuid(), version: z.number().int().positive() }).strict()).min(1)
@@ -291,7 +303,7 @@ export function createResourcesRouter({ pool }) {
     const connection = await pool.getConnection();
     try {
       const id = uuid(req.params.id), documentId = uuid(req.params.documentId), version = positiveVersion(req.body?.version);
-      const { columns } = parse(appendixSchemaInput, { columns: req.body?.columns });
+      const { columns, numericColumns } = parse(appendixSchemaInput, { columns: req.body?.columns, numericColumns: req.body?.numericColumns });
       if (new Set(columns).size !== columns.length) throw new AppError(422, 'VALIDATION_ERROR', 'Tên cột trong phụ lục không được trùng nhau.');
       await connection.beginTransaction();
       const resource = await lockResource(connection, id);
@@ -299,11 +311,14 @@ export function createResourcesRouter({ pool }) {
       await assertResourceEditable(connection, req.auth, id, resource.created_by);
       const [linked] = await connection.execute(`SELECT id FROM resource_document_links WHERE resource_id = ? AND document_id = ? AND link_type = 'registration' AND ended_at IS NULL`, [id, documentId]);
       if (!linked[0]) throw new AppError(422, 'VALIDATION_ERROR', 'Công văn chưa được liên kết với tài nguyên này.');
-      const [schemaRows] = await connection.execute('SELECT columns_json, version FROM resource_appendix_schemas WHERE document_id = ? FOR UPDATE', [documentId]);
+      const [schemaRows] = await connection.execute('SELECT columns_json, numeric_columns, version FROM resource_appendix_schemas WHERE document_id = ? FOR UPDATE', [documentId]);
       if (!schemaRows[0]) throw new AppError(404, 'NOT_FOUND', 'Chưa có cấu trúc cột cho Công văn.');
       const schemaVersion = positiveVersion(req.body?.schemaVersion);
       if (Number(schemaRows[0].version) !== schemaVersion) throw new AppError(409, 'STALE_SCHEMA_VERSION', 'Cấu trúc cột đã được người khác thay đổi. Hãy tải lại bảng.');
-      await connection.execute('UPDATE resource_appendix_schemas SET columns_json = ?, version = version + 1, updated_by = ? WHERE document_id = ? AND version = ?', [JSON.stringify(columns), req.auth.userId, documentId, schemaVersion]);
+      const previous = schemaRows[0].columns_json || [];
+      const newNumeric = (numericColumns || []).filter(name => !previous.includes(name));
+      const numeric = [...new Set([...(schemaRows[0].numeric_columns || []), ...newNumeric])].filter(name => columns.includes(name));
+      await connection.execute('UPDATE resource_appendix_schemas SET columns_json = ?, numeric_columns = ?, version = version + 1, updated_by = ? WHERE document_id = ? AND version = ?', [JSON.stringify(columns), JSON.stringify(numeric), req.auth.userId, documentId, schemaVersion]);
       await connection.execute('UPDATE resources SET version = version + 1 WHERE id = ? AND version = ?', [id, version]);
       await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: 'appendix_schema_updated', changes: ['appendixColumns', documentId], snapshot: columns });
       await enqueueResourceEvent(connection, { id, version: version + 1, eventType: 'resource.updated', req, actorId: req.auth.userId });
@@ -311,6 +326,60 @@ export function createResourcesRouter({ pool }) {
       res.json({ data: { id, documentId, columns, version: version + 1, schemaVersion: schemaVersion + 1 } });
     } catch (error) { await connection.rollback(); next(validationError(error)); }
     finally { connection.release(); }
+  });
+
+  router.patch('/:id/actual-allocations/:documentId', async (req, res, next) => {
+    let connection;
+    try {
+      const id = uuid(req.params.id), documentId = uuid(req.params.documentId);
+      const input = parse(allocationInput, req.body);
+      connection = await pool.getConnection();
+      await connection.beginTransaction();
+      const resource = await lockResource(connection, id);
+      await assertResourceEditable(connection, req.auth, id, resource.created_by);
+      if (Number(resource.version) !== input.version) throw new AppError(409, 'STALE_VERSION', 'Tài nguyên đã thay đổi. Mở lại ô sau khi xem dữ liệu mới.');
+      const [links] = await connection.execute(`SELECT l.id FROM resource_document_links l JOIN documents d ON d.id = l.document_id
+        WHERE l.resource_id = ? AND l.document_id = ? AND l.link_type = 'registration' AND l.ended_at IS NULL
+          AND d.document_type = 'Công văn' AND d.archived_at IS NULL`, [id, documentId]);
+      if (!links.length) throw new AppError(422, 'VALIDATION_ERROR', 'Công văn chưa được đăng ký cho hệ thống này.');
+      const [[schema]] = await connection.execute('SELECT columns_json, numeric_columns, version FROM resource_appendix_schemas WHERE document_id = ? FOR UPDATE', [documentId]);
+      if (!schema || Number(schema.version) !== input.schemaVersion) throw new AppError(409, 'STALE_SCHEMA_VERSION', 'Cấu trúc cột đã thay đổi.');
+      const names = new Set(schema.columns_json);
+      const [[source]] = await connection.execute('SELECT private_rows FROM resource_appendices WHERE resource_id = ? AND document_id = ?', [id, documentId]);
+      const [[count]] = await connection.execute(`SELECT MAX(GREATEST(a.shared_hardware_row_count, JSON_LENGTH(a.shared_rows))) AS total
+        FROM resource_appendices a JOIN resource_document_links l ON l.resource_id = a.resource_id AND l.document_id = a.document_id
+        WHERE a.resource_id = ? AND l.link_type = 'registration' AND l.ended_at IS NULL`, [id]);
+      const sharedCount = Math.max(1, asArray(resource.direct_rows).length, Number(count.total || 0));
+      const keys = new Set();
+      for (const row of input.rows) {
+        const [kind, index] = row.sourceKey.split(':');
+        if (keys.has(row.sourceKey) || Number(index) >= (kind === 'shared' ? sharedCount : asArray(source?.private_rows).length)) {
+          throw new AppError(422, 'VALIDATION_ERROR', 'Hàng nguồn không tồn tại hoặc bị trùng.');
+        }
+        keys.add(row.sourceKey);
+        for (const [kind, cells] of [['actual', row.actual], ['remaining', row.remaining]]) {
+          for (const [column, value] of Object.entries(cells)) {
+            const numeric = numericAllocationColumn(column, schema.numeric_columns || []);
+            if (!names.has(column) || typeof value !== (numeric ? 'number' : 'string') || (numeric && kind === 'remaining')) {
+              throw new AppError(422, 'VALIDATION_ERROR', 'Giá trị hoặc kiểu cột tài nguyên không hợp lệ.');
+            }
+          }
+        }
+      }
+      const [[previous]] = await connection.execute('SELECT rows_json FROM resource_actual_allocations WHERE resource_id = ? AND document_id = ?', [id, documentId]);
+      const legacy = asArray(previous?.rows_json).filter(row => !row.sourceKey);
+      const rows = [...legacy, ...input.rows];
+      await connection.execute('INSERT INTO resource_actual_allocations (resource_id, document_id, rows_json) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE rows_json = ?', [id, documentId, JSON.stringify(rows), JSON.stringify(rows)]);
+      const version = input.version + 1;
+      await connection.execute('UPDATE resources SET version = ? WHERE id = ?', [version, id]);
+      await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: 'actual_allocation_updated', changes: ['actualAllocation', documentId], snapshot: { documentId, rows: input.rows } });
+      await enqueueResourceEvent(connection, { id, version, eventType: 'resource.updated', req, actorId: req.auth.userId });
+      await connection.commit();
+      res.json({ data: { id, documentId, version, rows: input.rows } });
+    } catch (error) {
+      if (connection) await connection.rollback();
+      next(validationError(error));
+    } finally { connection?.release(); }
   });
 
   router.patch('/:id', async (req, res, next) => {
@@ -407,15 +476,16 @@ async function hydrateResources(executor, rows) {
     executor.execute(`SELECT l.resource_id, l.document_id, l.link_type, d.document_type, d.document_number, d.issue_date, d.summary FROM resource_document_links l JOIN documents d ON d.id = l.document_id WHERE l.resource_id IN (${placeholders}) AND l.ended_at IS NULL AND d.archived_at IS NULL ORDER BY d.document_type, d.document_number`, ids),
     executor.execute(`SELECT l.resource_id, t.id, t.task_code, t.title, t.workflow_status, t.due_at, t.version FROM task_resource_links l JOIN tasks t ON t.id = l.task_id WHERE l.resource_id IN (${placeholders}) AND l.ended_at IS NULL AND t.archived_at IS NULL ORDER BY t.created_at DESC`, ids),
     executor.execute(`SELECT l.resource_id, f.id, f.original_name, f.media_type, f.byte_size FROM resource_file_links l JOIN stored_files f ON f.id = l.file_id WHERE l.resource_id IN (${placeholders}) AND l.ended_at IS NULL AND f.archived_at IS NULL`, ids),
-    executor.execute(`SELECT l.resource_id, l.document_id, COALESCE(a.shared_hardware_row_count, 0) shared_hardware_row_count, a.shared_rows, a.private_rows, COALESCE(a.version, 1) version, COALESCE(s.version, 1) schema_version, s.columns_json
+    executor.execute(`SELECT l.resource_id, l.document_id, COALESCE(a.shared_hardware_row_count, 0) shared_hardware_row_count, a.shared_rows, a.private_rows, COALESCE(a.version, 1) version, COALESCE(s.version, 1) schema_version, s.columns_json, s.numeric_columns, aa.rows_json actual_rows
       FROM resource_document_links l JOIN documents d ON d.id = l.document_id AND d.archived_at IS NULL AND d.document_type = 'Công văn'
       LEFT JOIN resource_appendix_schemas s ON s.document_id = l.document_id
+      LEFT JOIN resource_actual_allocations aa ON aa.resource_id = l.resource_id AND aa.document_id = l.document_id
       LEFT JOIN resource_appendices a ON a.resource_id = l.resource_id AND a.document_id = l.document_id
       WHERE l.resource_id IN (${placeholders}) AND l.link_type = 'registration' AND l.ended_at IS NULL`, ids)
   ]);
   return rows.map(row => {
     const docs = docRows.filter(doc => doc.resource_id === row.id);
-    const appendices = Object.fromEntries(appendixRows.filter(app => app.resource_id === row.id).map(app => [app.document_id, { columns: app.columns_json || [], sharedHardwareRowCount: app.shared_hardware_row_count, sharedRows: app.shared_rows || [], privateRows: app.private_rows || [], version: Number(app.version), schemaVersion: Number(app.schema_version) }]));
+    const appendices = Object.fromEntries(appendixRows.filter(app => app.resource_id === row.id).map(app => [app.document_id, { columns: app.columns_json || [], numericColumns: app.numeric_columns || [], actualRows: app.actual_rows || [], sharedHardwareRowCount: app.shared_hardware_row_count, sharedRows: app.shared_rows || [], privateRows: app.private_rows || [], version: Number(app.version), schemaVersion: Number(app.schema_version) }]));
     return {
       ...mapResource(row), registeredDocuments: docs.filter(doc => doc.link_type === 'registration').map(mapLinkedDocument), assetDocuments: docs.filter(doc => doc.link_type === 'asset').map(mapLinkedDocument),
       tasks: taskRows.filter(task => task.resource_id === row.id).map(task => ({ id: task.id, code: task.task_code, title: task.title, workflowStatus: task.workflow_status, dueAt: task.due_at, version: Number(task.version) })),

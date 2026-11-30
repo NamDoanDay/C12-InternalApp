@@ -590,6 +590,59 @@ test('admin onboarding, linked workspaces, history, and UI states', async ({ pag
     await page.getByRole('button', { name: 'Đóng chi tiết' }).click();
   });
 
+  await test.step('Actual allocations update another session and preserve registration values', async () => {
+    const unitName = `Đơn vị cấp phát ${runId}`;
+    const resource = await page.evaluate(({ unitName, documentId }) => C12Api.post('/resources', {
+      unitName, managingAgency: 'Cơ quan cấp phát QA', systemName: 'Hệ thống cấp phát QA',
+      levelName: 'Địa phương', registeredDocumentIds: [documentId]
+    }), { unitName, documentId: created.documentId });
+    await page.reload();
+    const observer = notificationContext.pages()[0];
+    await observer.reload();
+    for (const client of [page, observer]) {
+      await openPage(client, 'resources');
+      await client.getByRole('navigation', { name: 'Chế độ cấp phát' }).getByRole('button', { name: 'Cấp phát thực tế', exact: true }).click();
+      await client.getByRole('button', { name: unitName, exact: true }).click();
+      await client.getByRole('button', { name: created.documentNumber, exact: true }).click();
+    }
+    const readResource = () => page.evaluate(id => C12Api.get(`/resources/${id}`), resource.id);
+    const original = page.getByRole('region', { name: 'Tài nguyên hệ thống cấp phát theo công văn', exact: true });
+    await original.getByRole('button', { name: 'Sửa RAM (GB) hàng 1', exact: true }).click();
+    await page.getByRole('dialog').locator('input[name="value"]').fill('100');
+    await page.getByRole('dialog').locator('#saveForm').click();
+    await expect(observer.getByRole('region', { name: 'Tài nguyên hệ thống cấp phát theo công văn', exact: true }).getByRole('cell', { name: '100', exact: true })).toBeVisible();
+    const before = (await readResource()).appendices[created.documentId];
+    expect(before.sharedRows[0]['RAM (GB)']).toBe('100');
+    const actual = page.getByRole('region', { name: 'Tài nguyên cấp phát thực tế', exact: true });
+    await actual.getByRole('button', { name: 'Sửa RAM (GB) hàng 1', exact: true }).click();
+    await page.getByRole('dialog').getByLabel('RAM (GB)', { exact: true }).fill('110');
+    await page.getByRole('dialog').locator('#saveForm').click();
+    const observed = observer.getByRole('region', { name: 'Tài nguyên còn lại', exact: true });
+    await expect(observed.locator('.allocation-ratio.high')).toContainText('110%');
+    await expect(observed.locator('td').filter({ hasText: '-10' })).toContainText('110%');
+    const after = (await readResource()).appendices[created.documentId];
+    expect(after.sharedRows).toEqual(before.sharedRows);
+    expect(after.actualRows[0].actual['RAM (GB)']).toBe(110);
+    await page.getByRole('button', { name: 'Thêm hàng', exact: true }).click();
+    await page.getByRole('button', { name: 'Thêm hàng chung', exact: true }).click();
+    await page.getByRole('dialog').locator('#saveForm').click();
+    await expect(observed.locator('tbody tr')).toHaveCount(2);
+
+    const columnName = `Dung lượng QA ${runId} (GB)`;
+    await page.getByRole('button', { name: 'Thêm cột', exact: true }).click();
+    const columnForm = page.getByRole('dialog', { name: 'Thêm cột chung' });
+    await columnForm.locator('input[name="column"]').fill(columnName);
+    await columnForm.locator('select[name="kind"]').selectOption('number');
+    await columnForm.locator('#saveForm').click();
+    await expect(observed.getByRole('columnheader', { name: columnName, exact: true })).toBeVisible();
+    await openPage(page, 'resources');
+    await expect(page.locator('.resource-v7-table th').filter({ hasText: columnName })).toHaveCount(1);
+    const shared = (await readResource()).appendices[created.documentId];
+    expect(shared.numericColumns).toContain(columnName);
+    expect(shared.sharedRows[0]).toEqual(before.sharedRows[0]);
+    expect(shared.sharedHardwareRowCount).toBe(2);
+  });
+
   await test.step('Core views fit the viewport in LIGHT and DARK', async () => {
     const themeToggle = page.getByRole('button', { name: 'Chuyển chế độ sáng / tối' });
     const coreViews = ['home', 'stats', 'tasks', 'resources', 'catalog', 'knowledge', 'org', 'personnel'];

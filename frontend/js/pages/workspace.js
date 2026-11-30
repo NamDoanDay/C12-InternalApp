@@ -211,13 +211,16 @@ render = function () {
   // Ensure personal theme applied
   applyPersonalTheme();
   bindWorkspace();
+  if (page === 'actual-allocations') bindActualAllocationWorkspace();
   syncNav();
 };
 
 view = function () {
   if (q) return workspaceSearch();
   if (page === 'tasks') return tasksView();
-  if (page === 'resources') return resourcesWorkspace();
+  if (page === 'resources' || page === 'actual-allocations') {
+    return allocationViewTabs() + (page === 'resources' ? resourcesWorkspace() : actualAllocationWorkspace());
+  }
   if (page === 'catalog') return catalogsWorkspace();
   if (page === 'org') return orgWorkspace();
   if (page === 'stats') return statsWorkspace();

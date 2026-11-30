@@ -363,7 +363,7 @@ resourcesWorkspace = function () {
     return col;
   };
 
-  return head('Quản lý tài nguyên', '', btn('Tạo tài nguyên', 'new-resource', 'plus', 'primary')) +
+  return head('Quản lý tài nguyên cấp phát theo công văn', '', btn('Tạo tài nguyên', 'new-resource', 'plus', 'primary')) +
     `<section class="surface resource-v7-panel" id="resourcePanel">
       <div class="toolbar"><strong>Dữ liệu tài nguyên tổng hợp</strong><span class="badge-count">${records.length} hệ thống</span><span class="grow"></span><button class="btn" id="exportResourceExcelV7" ${records.length ? '' : 'disabled'}>${icon('download')} Xuất Excel</button>${ib('expand', 'fullscreen', 'Phóng to hoặc thu nhỏ bảng')}</div>
       <div class="resource-v7-filters">
@@ -544,20 +544,20 @@ function exportResourceExcelV7(records) {
   }
 }
 
-function chooseResourceTableActionV7(kind) {
+function chooseResourceTableActionV7(kind, scope) {
   const label = kind === 'row' ? 'hàng' : 'cột';
   drawer(`Thêm ${label}`, 'Chọn kiểu thao tác', `<div class="flex gap">
     <button type="button" class="btn primary" data-resource-table-scope="common">Thêm ${label} chung</button>
     <button type="button" class="btn" data-resource-table-scope="private">Thêm ${label} riêng</button>
   </div>`);
   $$('[data-resource-table-scope]').forEach(button => {
-    button.onclick = () => resourceTableActionV7(`${button.dataset.resourceTableScope}-${kind}`);
+    button.onclick = () => resourceTableActionV7(`${button.dataset.resourceTableScope}-${kind}`, scope);
   });
 }
 
-function resourceTableActionV7(kind) {
-  const editable = state.resourceRecords.filter(canEditResourceV7);
-  const documents = state.documents.filter(doc => !doc.archived && (doc.documentType || doc.type) === 'Công văn');
+function resourceTableActionV7(kind, scope) {
+  const editable = (scope?.records || state.resourceRecords).filter(canEditResourceV7);
+  const documents = state.documents.filter(doc => !doc.archived && (doc.documentType || doc.type) === 'Công văn' && (!scope || doc.id === scope.documentId));
   const resourceOptions = editable.map(r => `<option value="${esc(r.id)}">${esc(`${r.unit} / ${r.agency} / ${r.system}`)}</option>`).join('');
   const documentOptions = documents.map(d => `<option value="${esc(d.id)}">${esc(`${d.no || d.documentType} · ${d.documentType}`)}</option>`).join('');
   if (kind === 'common-column') return modal('Thêm cột chung', `<label class="field"><span>Nhóm văn bản <b class="required">*</b></span><select name="docId" required>${documentOptions}</select></label>${field('Tên cột *', 'name', '', 'text', true)}`, data => {
@@ -631,8 +631,8 @@ function resourceTableActionV7(kind) {
       const draft = V7.clone(state.resourceRecords.find(r => r.id === data.resourceId)); if (!draft) throw Error('Chọn tài nguyên có thể chỉnh sửa.'); if (!(draft.registeredDocumentIds || []).includes(data.docId)) throw Error('Văn bản này chưa được đăng ký cho tài nguyên đã chọn.');
       const app = draft.documentAppendices[data.docId] ||= { columns: [], rows: [], privateRows: [] }; app.privateRows ||= []; app.privateRows.push({ unit: data.unit.trim(), agency: data.agency.trim(), system: data.system.trim() }); return saveResourceV7(draft);
     }, true, 'Thêm hàng riêng');
-    $('#resourcePrivateParentV7')?.addEventListener('change', e => { const parent = state.resourceRecords.find(r => r.id === e.target.value); const select = $('#resourcePrivateDocV7'); if (!select) return; const ids = parent?.registeredDocumentIds || []; select.innerHTML = ids.map(id => state.documents.find(d => d.id === id)).filter(Boolean).map(d => `<option value="${esc(d.id)}">${esc(`${d.no || d.documentType} · ${d.documentType}`)}</option>`).join('') });
-    $('#resourcePrivateParentV7')?.dispatchEvent(new Event('change'));
+    $('#resourcePrivateParentV7')?.addEventListener('change', e => { const parent = state.resourceRecords.find(r => r.id === e.target.value); const select = $('#resourcePrivateDocV7'); if (!select) return; const ids = (parent?.registeredDocumentIds || []).filter(id => !scope || id === scope.documentId); select.innerHTML = ids.map(id => state.documents.find(d => d.id === id)).filter(Boolean).map(d => `<option value="${esc(d.id)}">${esc(`${d.no || d.documentType} · ${d.documentType}`)}</option>`).join('') });
+    if (!scope) $('#resourcePrivateParentV7')?.dispatchEvent(new Event('change'));
     return;
   }
 }
@@ -677,6 +677,8 @@ function resourceCellEditV7(recordId, rowIndex, kind, docId, column) {
   const draft = V7.clone(current), app = docId ? (draft.documentAppendices[docId] ||= { columns: [], rows: [], privateRows: [] }) : null;
   if (app) { app.rows ||= []; app.privateRows ||= [] } else draft.hardwareRows ||= [];
   const rows = docId ? (kind === 'private' ? app.privateRows : app.rows) : draft.hardwareRows;
+  if (kind === 'private' && !rows[rowIndex]) return;
+  while (rows.length <= rowIndex) rows.push({});
   rows[rowIndex] ||= {};
   const initial = rows[rowIndex][column] ?? '';
   modal(`Sửa ${column}`, `${field('Giá trị', 'value', initial)}`, data => { rows[rowIndex][column] = data.value; return saveResourceV7(draft) }, false, 'Lưu giá trị');

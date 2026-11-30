@@ -67,6 +67,11 @@ Lệnh `npm run test:e2e:qa` chạy `tests/e2e/application.spec.js` trên stack 
 | UI-10 | Ba form Văn bản, Task, Tài nguyên giữ draft nếu POST lỗi mạng | PASS | `c12-e2e-72a5933dcec1` |
 | UI-11 | Lưu thành công nhưng tải lại workspace lỗi, giữ ID đã lưu và chặn submit trùng | PASS | `c12-e2e-72a5933dcec1` |
 | UI-12 | Thu hồi phiên thật khi form Văn bản mở, hiển thị `AUTH_REQUIRED` và giữ draft | PASS | `c12-e2e-72a5933dcec1` |
+| ALLOC-01 | Tính còn lại và tỷ lệ tại 89%, 90%, 110%, gốc bằng 0 và ô thiếu | PASS | 6 ca kiểm tra bằng Node trên `actualAllocationBalance`, 30/11/2026. Gốc 100 và cấp 110 cho kết quả −10, tỷ lệ 110% và trạng thái vượt ngưỡng. |
+| ALLOC-02 | Thêm hàng tài nguyên gốc, sửa cấp phát thực tế qua form và quan sát phiên thứ hai cập nhật qua Socket.IO. Đối chiếu số đăng ký vẫn giữ nguyên | PASS | `c12-e2e-b8eb20dac621` qua bước cấp phát thực tế; bước tiếp theo trong suite dừng tại lỗi sidebar đã ghi ở UI-13. |
+| ALLOC-03 | Thêm hàng cho ba bảng và thêm cột số theo công văn từ tab thực tế | PASS | `c12-e2e-eb17d15afd89`. Phiên thứ hai nhận hàng và cột mới, tab theo công văn hiện cột chung, API trả metadata kiểu số và số đăng ký giữ nguyên. |
+| ALLOC-06 | Chiếu hàng chung/riêng từ phụ lục sang ba bảng, giữ riêng dữ liệu demo cũ, mặc định sao chép ô chữ và tôn trọng ghi đè rỗng | PASS | 01/12/2026, kiểm tra Node với dữ liệu giả lập trên `allocationSourceRows`, `allocationDisplayedValue` và `actualAllocationBalance`. Xác minh ghép đúng loại và vị trí, xử lý số dạng chuỗi, dấu phẩy thập phân và tỷ lệ 110%. |
+| ALLOC-07 | Mở tab thực tế từ Quản lý tài nguyên và sửa cùng ô nguồn phụ lục, giữ số thực tế riêng, thêm hàng chung và cột dùng chung | PASS | 01/12/2026, `npm run test:e2e:qa`, stack MySQL/Socket.IO `c12-e2e-a3f98017598e`. Phiên thứ hai thấy số nguồn 100 và tỷ lệ 110%, số nguồn giữ nguyên sau khi ghi 110 thực tế, thêm hàng/cột hiển thị đồng bộ. Toàn suite dừng ở lỗi sidebar UI-13. |
 
 ### Vận hành Docker và Nginx
 
@@ -86,6 +91,8 @@ Lệnh `npm run test:e2e:qa` chạy `tests/e2e/application.spec.js` trên stack 
 | `c12-e2e-73a9fd16fd80` | Thu hồi phiên khi form Văn bản đang mở | FAIL ở bước dựng fixture. Hai tài khoản dùng cùng một Person ID và API từ chối với 409. Assertion thu hồi phiên là SKIP trong lượt này. |
 | `c12-e2e-72a5933dcec1` | Toàn bộ `tests/e2e/application.spec.js` tại thời điểm chạy | PASS 1/1. Tách Person cho hai fixture, thu hồi tài khoản thật xác nhận `AUTH_REQUIRED`, form vẫn giữ draft. Docker dọn xong project. |
 | `c12-e2e-074d8fbdd7ed` | Bản mở rộng có form tổ chức và ma trận LIGHT/DARK tại 1280, 768 và 390 px | PASS bước tạo nhóm/nhân sự. FAIL ma trận vì mục Trang chính trong sidebar không hiển thị để click. SKIP các bước sau điểm dừng trong lượt này. Docker đã dọn project và volume QA. |
+| `c12-e2e-b8eb20dac621` | Demo Cấp phát thực tế trên stack QA với migration 007 | PASS bước ALLOC-02. FAIL suite ở UI-13. Các bước sau điểm dừng trong lượt này là SKIP. |
+| `c12-e2e-eb17d15afd89` | Kiểm thử mở rộng thêm hàng và cột dùng chung trên hai phiên | PASS ALLOC-02 và ALLOC-03. FAIL suite ở UI-13. Các bước sau điểm dừng là SKIP. Project và volume QA đã được dọn. |
 
 ## B. Các chức năng, kịch bản chưa kiểm thử hoặc cần kiểm thử lại
 
@@ -100,3 +107,5 @@ Lệnh `npm run test:e2e:qa` chạy `tests/e2e/application.spec.js` trên stack 
 | LEG-02 | 13 nhóm assertion prototype trong `tests/v5-latest-verify.cjs` | SKIP | Bước LEG-01 dừng trước assertions. Đối chiếu đăng nhập, Trang chính, Kanban/Table, Thống kê, tìm tài nguyên, form Task, sidebar/overlay, Kiến thức, account menu, theme và tài liệu với hành vi hiện hành. |
 | OPS-03 | Rollback khi copy/swap tệp bị gián đoạn giữa chừng | SKIP | Kịch bản OPS-02 mồi lỗi sau khi thay tệp. Diễn tập riêng trên project QA. |
 | OPS-04 | TLS với chứng thư và domain triển khai | SKIP | Kiểm tra qua proxy ngoài khi có domain và chứng thư mục tiêu. |
+| ALLOC-04 | Sửa ô chữ ở bảng còn lại và xử lý xung đột khi hai người sửa cùng ô | SKIP | Mở cùng ô trong hai phiên có quyền sửa. Kiểm tra phiên thứ hai giữ ô nhập, nhận 409 và xem được giá trị mới nhất trước khi lưu lại. |
+| ALLOC-05 | Ma trận riêng của màn cấp phát trên LIGHT/DARK, desktop và thiết bị hẹp | SKIP | Kiểm tra luồng chọn đơn vị/công văn, cuộn khi có nhiều cột và độ tương phản của nhãn phần trăm. |

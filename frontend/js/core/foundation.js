@@ -181,6 +181,6 @@ function getTextColorState(isDark = document.documentElement.classList.contains(
 }
 
 const nav = (p, t, i, child = false) => {
-  let current = page === p;
+  let current = page === p || (p === 'resources' && page === 'actual-allocations');
   return `<button class="nav-link ${child ? 'child' : ''} ${current ? 'active' : ''}" data-page="${p}" aria-current="${current ? 'page' : 'false'}">${child ? '' : icon(i)}<span>${t}</span></button>`;
 };

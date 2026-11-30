@@ -108,6 +108,8 @@ Task xử lý văn bản lưu ID văn bản chính (`documentId`); các màn hì
 
 ## 5. Quản lý tài nguyên
 
+Mục Quản lý tài nguyên mở mặc định tab **Cấp phát theo công văn**. Tab **Cấp phát thực tế** đọc và sửa cùng hàng phụ lục công văn ở bảng nguồn, lưu số thực tế riêng và tính số còn lại theo từng hàng. Chi tiết bố cục, công thức, dữ liệu demo cũ và đồng bộ xem tại [RESOURCE_ALLOCATION_DEMO.md](RESOURCE_ALLOCATION_DEMO.md).
+
 Quản lý tài nguyên có collection riêng, đồng thời hỗ trợ tạo task loại **Quản lý tài nguyên** trong form task hoặc bật **Tạo kèm công việc** ngay trong form tài nguyên. Ở luồng kèm task, tài nguyên và task được lưu cùng thao tác; một resource có thể liên kết nhiều task, còn một resource task liên kết đúng một resource (đơn vị/cơ quan/hệ thống). Tệp đính kèm và trường tùy chỉnh dùng chung giữa resource và các task liên kết. Mã resource task theo Nhóm quản lý.
 
 Form tài nguyên có thông tin hệ thống, Công văn đăng ký, Văn bản cấp tài nguyên (loại văn bản dùng chung trong Danh mục văn bản), phụ lục phần cứng, tệp đính kèm và trường tùy chỉnh. Có thể tạo nhanh Văn bản cấp tài nguyên trong form; nếu cùng loại và số đã có thì liên kết bản ghi sẵn, nếu chưa có thì thêm vào Danh mục văn bản khi lưu tài nguyên.

@@ -46,6 +46,7 @@ export const openapi = {
     '/resources/{id}/history': { get: { tags: ['Resources'], summary: 'Revision resource và task caller được phép xem', parameters: [pathId], responses: { 200: { description: 'Timeline' } } } },
     '/resources/{id}/appendices/{documentId}': { patch: { tags: ['Resources'], summary: 'Cập nhật hàng phụ lục theo cặp resource + Công văn', parameters: [pathId, { name: 'documentId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { 200: { description: 'Phụ lục đã cập nhật' } } } },
     '/resources/{id}/appendices/{documentId}/schema': { patch: { tags: ['Resources'], summary: 'Quản lý cột phụ lục động với resource và schema version', parameters: [pathId, { name: 'documentId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { 200: { description: 'Schema mới' }, 409: { $ref: '#/components/responses/Error' } } } },
+    '/resources/{id}/actual-allocations/{documentId}': { patch: { tags: ['Resources'], summary: 'Lưu các hàng cấp phát thực tế độc lập với phụ lục đăng ký', parameters: [pathId, { name: 'documentId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { 200: { description: 'Các hàng và phiên bản đã lưu' }, 409: { $ref: '#/components/responses/Error' } } } },
     '/knowledge': { get: { tags: ['Knowledge'], summary: 'Tìm và lọc kiến thức tổ', parameters: [queryParam('q', 'Tiêu đề/số/trích yếu'), queryParam('issuingLevel', 'Cấp ban hành'), queryParam('issuingAgency', 'Cơ quan ban hành'), queryParam('documentType', 'Loại văn bản')], responses: { 200: { description: 'Knowledge list' } } }, post: { tags: ['Knowledge'], summary: 'Tạo kiến thức (admin)', responses: { 201: { description: 'Kiến thức mới' } } } },
     '/knowledge/{id}': { get: { tags: ['Knowledge'], summary: 'Chi tiết kiến thức', parameters: [pathId], responses: { 200: { description: 'Knowledge' } } }, patch: { tags: ['Knowledge'], summary: 'Cập nhật kiến thức (admin)', parameters: [pathId], responses: { 200: { description: 'Đã cập nhật' }, 409: { $ref: '#/components/responses/Error' } } } },
     '/files': { post: { tags: ['Files'], summary: 'Tải binary application/octet-stream (tối đa 2 MiB); x-file-name và x-file-media-type', requestBody: { required: true, content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } }, responses: { 201: { description: 'Metadata file' }, 413: { $ref: '#/components/responses/Error' }, 415: { $ref: '#/components/responses/Error' } } } },
@@ -129,6 +130,7 @@ const bodySchemas = {
   'POST /resources/private-columns': 'PrivateResourceColumnInput',
   'PATCH /resources/{id}/appendices/{documentId}': 'ResourceAppendixUpdate',
   'PATCH /resources/{id}/appendices/{documentId}/schema': 'AppendixColumnsInput',
+  'PATCH /resources/{id}/actual-allocations/{documentId}': 'ActualAllocationInput',
   'POST /knowledge': 'KnowledgeCreateInput', 'PATCH /knowledge/{id}': 'KnowledgeMutation',
   'POST /notifications/read': 'NotificationReadInput'
 };
@@ -217,6 +219,7 @@ for (const [name, data] of Object.entries({
 }
 
 const responseNames = {
+  'PATCH /resources/{id}/actual-allocations/{documentId}': 'ActualAllocationResponse',
   'POST /resources/private-columns':'PrivateResourceColumnResponse',
   'GET /auth/me':'CurrentUserResponse','POST /auth/login':'LoginResponse','POST /auth/refresh':'RefreshResponse','POST /auth/logout':'LogoutResponse','PUT /auth/password':'PasswordChangeResponse',
   'POST /registrations':'RegistrationResultResponse','PATCH /users/me':'UserProfileResponse','GET /admin/users':'UserListResponse','POST /admin/users':'UserCreateResponse','PATCH /admin/users/{id}':'UserPatchResponse','POST /admin/users/{id}/archive':'UserArchiveResponse','POST /admin/users/{id}/restore':'UserRestoreResponse','POST /admin/users/{id}/reset-password':'PasswordResetResponse','GET /admin/registrations':'RegistrationListResponse','POST /admin/registrations/{id}/approve':'RegistrationApprovalResponse','POST /admin/registrations/{id}/reject':'RegistrationRejectResponse','GET /admin/ops/outbox':'OutboxResponse',
@@ -227,6 +230,16 @@ const responseNames = {
   'GET /knowledge':'KnowledgeListResponse','POST /knowledge':'KnowledgeMutationResponse','GET /knowledge/{id}':'KnowledgeDetailResponse','PATCH /knowledge/{id}':'KnowledgeMutationResponse','GET /knowledge/{id}/history':'KnowledgeHistoryResponse','POST /knowledge/{id}/archive':'KnowledgeMutationResponse','POST /knowledge/{id}/restore':'KnowledgeMutationResponse',
   'POST /files':'FileUploadResponse','POST /files/{id}/archive':'FileMutationResponse','POST /files/{id}/restore':'FileMutationResponse','GET /notifications':'NotificationListResponse','POST /notifications/read':'NotificationReadResponse'
 };
+
+const allocationCells = { type: 'object', additionalProperties: { oneOf: [{ type: 'number', minimum: 0 }, str()] } };
+schemas.ActualAllocationRow = obj({ original: allocationCells, actual: allocationCells, remaining: allocationCells }, ['original', 'actual', 'remaining']);
+const sourceAllocationRow = obj({ sourceKey: { type: 'string', pattern: '^(shared|private):[0-9]+$' }, actual: allocationCells, remaining: allocationCells }, ['sourceKey', 'actual', 'remaining']);
+const allocationRows = { ...arr(sourceAllocationRow), maxItems: 1000 };
+schemas.ActualAllocationInput = obj({ version: int, schemaVersion: int, rows: allocationRows }, ['version', 'schemaVersion', 'rows']);
+schemas.ActualAllocationResponse = obj({ id: uuidSchema, documentId: uuidSchema, version: int, rows: allocationRows }, ['id', 'documentId', 'version', 'rows']);
+schemas.AppendixColumnsInput.properties.numericColumns = arr(str());
+schemas.AppendixDto.properties.numericColumns = arr(str());
+schemas.AppendixDto.properties.actualRows = arr({ oneOf: [ref('ActualAllocationRow'), sourceAllocationRow] });
 
 for (const [path, operations] of Object.entries(openapi.paths)) for (const [method, operation] of Object.entries(operations)) {
   const key = `${method.toUpperCase()} ${path}`;
