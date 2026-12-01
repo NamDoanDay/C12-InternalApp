@@ -53,6 +53,7 @@ Form/chi tiết có lớp rõ hơn surface chung để chữ không chìm: LIGHT
 - `overflow-x` không được tạo thanh ngang ở app shell; bảng rộng được cuộn trong table container.
 - Sidebar collapsed phải rời khỏi vùng nhìn/luồng, không để lại dải mờ; main phải tận dụng phần không gian giải phóng.
 - Sidebar dùng hàng điều hướng gọn, vẫn cuộn được khi màn hình thấp. Cụm thương hiệu trên header là nút về Trang chính.
+- Màn Lưu trữ link gom tiêu đề, ô tìm có icon, nút thêm và bảng trong một surface. Cụm tìm kiếm/thêm nằm bên phải và tự xuống hàng khi hẹp. Bảng cuộn ngang trong khung riêng. Drawer thêm/sửa dùng form chung và giữ dữ liệu nhập khi báo lỗi.
 - Tab Quản lý tài nguyên và Danh mục văn bản dùng thanh pill có icon. Đơn vị hoặc công văn đang chọn dùng nền pha Primary Accent, vạch màu bên trái như mục đang chọn trên sidebar và trạng thái `aria-pressed`. Ba bảng cấp phát thực tế nằm trong các card riêng. Hai ô tìm kiếm/lọc cao 40px và nhóm thao tác bảng căn phải.
 - Bảng có cột cố định/rộng hợp lý; không để text/control chồng lên scrollbar.
 - Scrollbar chung áp dụng cho trang và vùng cuộn con, kể cả `.custom-scrollbar`. Trên trình duyệt hỗ trợ WebKit pseudo-element, thanh dọc và ngang đều 8px, rãnh trong suốt và thumb bo 9999px. Màu thumb pha Primary Accent với token nền và chữ của theme LIGHT/DARK. Hover tăng tỷ lệ màu chữ để nổi rõ hơn. Fallback dùng `scrollbar-width: thin` và cùng màu thumb.

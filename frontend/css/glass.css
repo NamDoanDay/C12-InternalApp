@@ -17,7 +17,7 @@ body::before {
   content: "";
   background:
     linear-gradient(135deg, rgba(10, 38, 74, 0.45), rgba(8, 71, 91, 0.24)),
-    url("../login-bg.jpg") center / cover no-repeat;
+    url("../login-bg.jpg?v=36faa5ff") center / cover no-repeat;
   pointer-events: none;
   transform: translateZ(0);
 }

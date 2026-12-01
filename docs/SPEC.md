@@ -164,6 +164,14 @@ Danh sách bài kiến thức có cấp ban hành (Trung ương/Địa phương)
 
 Form hiện có số ký hiệu, loại văn bản, cấp, cơ quan, ngày ban hành, ngày hiệu lực, trích yếu và ghi chú/nguồn. Detail có các vùng thuộc tính, toàn văn, văn bản liên quan và tệp. Hành vi CRUD không được giới hạn rõ theo admin/user trong UI hiện tại; xem mục “Điểm cần xác nhận” dưới đây và không suy diễn đây là quyền đã chốt.
 
+### Lưu trữ link
+
+- Mục **Lưu trữ link** nằm trong **Chuyên môn tổ**. Màn **Danh sách link ứng dụng** có bộ tìm theo tiêu đề, URL hoặc mô tả. Bảng hiển thị STT, tiêu đề, URL, mô tả và thao tác, mặc định link mới trước. URL mở tab trình duyệt mới.
+- Drawer bên phải dùng cho thêm và sửa. Tiêu đề và URL bắt buộc. Mô tả tùy chọn. Chấp nhận HTTP(S), gồm địa chỉ nội bộ; tự thêm HTTPS nếu thiếu giao thức. URL chuẩn hóa bị trùng trong danh sách đang hoạt động thì báo lỗi. Xóa có xác nhận và đánh dấu lưu trữ.
+- Mọi tài khoản đăng nhập xem và thêm link. Người tạo sửa/xóa link của mình, admin quản lý mọi link. Bản frontend thực thi quy tắc trên giao diện và trong thao tác ghi cục bộ.
+- Bản hiện tại dùng khóa `c12-shared-links-v1` trong localStorage, chia sẻ giữa các tab hoặc tài khoản đăng nhập trong cùng hồ sơ trình duyệt và cùng origin. Các tab cập nhật qua sự kiện `storage`. Drawer giữ nội dung nhập và báo xung đột nếu bản ghi đã thay đổi.
+- Giai đoạn sau sẽ chuyển dữ liệu, quyền ghi và kiểm tra xung đột sang API/MySQL, đồng bộ giữa thiết bị qua Socket.IO. Chưa có màn hình khôi phục link đã xóa.
+
 ## 9. Nhân sự và tài khoản
 
 Person và User là hai đối tượng riêng có thể liên kết. Admin quản lý hồ sơ, tài khoản, duyệt đăng ký và nhóm. Cây dùng hồ sơ Person; task assignment cần tài khoản phù hợp để đăng nhập. Chức vụ hiển thị không tạo quyền ngoài role admin/user.

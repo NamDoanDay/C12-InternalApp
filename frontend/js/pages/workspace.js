@@ -212,6 +212,7 @@ render = function () {
   applyPersonalTheme();
   bindWorkspace();
   if (page === 'actual-allocations') bindActualAllocationWorkspace();
+  if (page === 'shared-links') bindSharedLinks();
   syncNav();
 };
 
@@ -222,6 +223,7 @@ view = function () {
     return allocationViewTabs() + (page === 'resources' ? resourcesWorkspace() : actualAllocationWorkspace());
   }
   if (page === 'catalog') return catalogsWorkspace();
+  if (page === 'shared-links') return sharedLinksView();
   if (page === 'org') return orgWorkspace();
   if (page === 'stats') return statsWorkspace();
   if (page === 'home') return homeWorkspace();

@@ -234,6 +234,22 @@ html.dark {
   background: var(--glass-row-hover) !important;
 }
 
+.shared-links-panel { display: grid; gap: 16px; min-width: 0; padding: 16px; }
+.shared-links-header, .shared-links-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.shared-links-header { justify-content: space-between; gap: 12px; }
+.shared-links-header h1 { margin: 0; }
+.shared-links-header .shared-links-actions { flex: 0 1 420px; }
+.shared-links-search { position: relative; flex: 1 1 200px; min-width: 0; }
+.shared-links-search input { width: 100%; padding-inline-start: 38px; }
+.shared-links-search svg { position: absolute; inset-inline-start: 12px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--text-icon); pointer-events: none; }
+.shared-links-panel > .table-scroll { overflow: auto; padding-inline: 0; }
+.shared-links-table { min-width: 620px; }
+.shared-links-table :is(td, a) { overflow-wrap: anywhere; }
+.shared-links-table a { color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--action); }
+.shared-links-table .shared-links-actions { min-width: 72px; flex-wrap: nowrap; }
+.shared-links-empty { text-align: center; color: var(--text-secondary); }
+.shared-links-form { display: grid; gap: 12px; }
+
 .accent-tabs {
   display: inline-flex;
   flex-wrap: wrap;

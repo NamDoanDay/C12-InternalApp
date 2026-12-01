@@ -13,6 +13,8 @@ Các lệnh/test đã được yêu cầu trong plan full-stack; chỉ chạy te
 
 ## Trạng thái source hiện tại
 
+- Lưu trữ link là tính năng frontend lưu cục bộ tại `c12-shared-links-v1` theo SPEC. Khóa này độc lập với workspace và phiên đăng nhập.
+
 - `frontend/index.html` là entry SPA HTML/CSS/JavaScript thuần. Root `index.html` là preview tài liệu.
 - Frontend đã tải `frontend/js/core/api-client.js` từ `frontend/index.html`; đăng nhập và tải workspace qua API trong `frontend/js/features/drawers.js`; các luồng ghi gọi API từ adapter `persistWorkspace` và các module task/resource/document. Socket.IO client kết nối qua API client và các view trì hoãn refresh khi có modal/draft đang mở. localStorage còn dùng cho theme, màu chữ và tùy chọn giao diện; không dùng workspace/session cũ làm nguồn nghiệp vụ.
 - Backend có MySQL migrations/bootstrap, auth/account lifecycle, REST, XLSX và Socket.IO outbox. Các luồng nghiệp vụ đang dùng trên SPA V7 ghi qua API chuyên biệt. Kết quả OpenAPI, MySQL, Playwright, Docker lifecycle và PowerShell restore được theo dõi trong [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) và [docs/testing-status.md](docs/testing-status.md).

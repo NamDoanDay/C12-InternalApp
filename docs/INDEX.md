@@ -26,6 +26,7 @@ Ngày rà soát: 27/11/2026. Đây là điểm vào duy nhất cho AI/IDE. Đọ
 | Resource V7, bảng động, phụ lục theo Công văn, Excel, thêm/xóa hàng/cột, liên kết task | [SPEC.md §5–6](SPEC.md#5-quan-ly-tai-nguyen) |
 | Graph nhóm, nhân sự, tài khoản và duyệt đăng ký | [SPEC.md §7, §9](SPEC.md#7-cay-so-do-to) |
 | Kiến thức, Trang chính, Thống kê, tìm kiếm, notification | [SPEC.md §8, §10–11](SPEC.md#8-kien-thuc-to) |
+| Lưu trữ link, quyền sửa/xóa và phạm vi lưu cục bộ | [SPEC.md §8](SPEC.md#8-kien-thuc-to), [PERMISSIONS.md](PERMISSIONS.md) |
 | Đăng nhập demo, theme, localStorage, seed/migration và giới hạn runtime | [SPEC.md §1.1, §13](SPEC.md#11-dang-nhap-demo-phien-va-thiet-lap-nguoi-dung), [TECH_ARCHITECTURE.md](TECH_ARCHITECTURE.md) |
 | Quy tắc layout, token, typography, responsive, modal và table | [FRONTEND_RULES.md](FRONTEND_RULES.md) |
 | Node/Express, MySQL schema/security/migration | [BACKEND_RULES.md](BACKEND_RULES.md) |

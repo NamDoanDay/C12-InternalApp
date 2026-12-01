@@ -94,10 +94,17 @@ Lệnh `npm run test:e2e:qa` chạy `tests/e2e/application.spec.js` trên stack 
 | `c12-e2e-b8eb20dac621` | Demo Cấp phát thực tế trên stack QA với migration 007 | PASS bước ALLOC-02. FAIL suite ở UI-13. Các bước sau điểm dừng trong lượt này là SKIP. |
 | `c12-e2e-eb17d15afd89` | Kiểm thử mở rộng thêm hàng và cột dùng chung trên hai phiên | PASS ALLOC-02 và ALLOC-03. FAIL suite ở UI-13. Các bước sau điểm dừng là SKIP. Project và volume QA đã được dọn. |
 
+### Lưu trữ link
+
+| Mã ca | Phạm vi | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| LINKS-01 | Chuẩn hóa URL nội bộ, từ chối giao thức không phù hợp, phát hiện URL trùng, chặn ghi của tài khoản khác, phát hiện phiên bản cũ và lưu trữ mềm | PASS | Kiểm tra Node với localStorage giả lập, 01/12/2026. |
+
 ## B. Các chức năng, kịch bản chưa kiểm thử hoặc cần kiểm thử lại
 
 | Mã ca | Chức năng hoặc file | Trạng thái | Bằng chứng và bước kiểm tra tiếp |
 |---|---|---|---|
+| LINKS-02 | Giao diện và đồng bộ Lưu trữ link | SKIP | Kiểm tra sidebar, tìm kiếm, mở URL, drawer và hai tab trình duyệt cùng origin, gồm giữ nội dung khi xung đột. |
 | UI-13 | Điều hướng sidebar trong ma trận LIGHT/DARK tại 1280, 768 và 390 px | FAIL | `c12-e2e-074d8fbdd7ed`. Đổi viewport, kiểm tra trạng thái thu gọn/mở và bấm Trang chính. Chạy lại ma trận sau khi xử lý [P6-UI-002](bug-log.md). |
 | UI-14 | Kiểm tra tràn ngang trên Trang chính, Thống kê, Công việc, Tài nguyên, Danh mục, Kiến thức, Sơ đồ tổ và Nhân sự ở mọi tổ hợp đã định | SKIP | UI-13 chặn việc đi hết ma trận. Chạy lại đủ tám view, ba chiều rộng và hai theme. |
 | UI-15 | Kiểm tra tài khoản thường bị từ chối API quản trị trong kịch bản trình duyệt mở rộng | SKIP | Lượt `c12-e2e-074d8fbdd7ed` dừng trước bước này. Chạy lại và xác nhận response 403. Quyền API trong suite MySQL đã có phạm vi PASS riêng. |

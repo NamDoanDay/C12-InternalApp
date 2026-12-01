@@ -75,7 +75,7 @@ function render() {
       <span class="nav-group-label">Chuyên môn tổ</span>
       <span class="chevron-wrap ${groups.team ? 'expanded' : ''}">${icon('chevron')}</span>
     </button>
-    ${groups.team ? nav('knowledge', 'Kiến thức tổ', '', true) + nav('org', 'Cây sơ đồ tổ', '', true) : ''}
+    ${groups.team ? nav('knowledge', 'Kiến thức tổ', '', true) + nav('org', 'Cây sơ đồ tổ', '', true) + nav('shared-links', 'Lưu trữ link', '', true) : ''}
     ${admin() ? `<div class="divider"></div>${nav('personnel', 'Quản lý nhân sự', 'users')}` : ''}
     <div class="nav-foot">
       <span class="chip active">Cloud Console · ${admin() ? 'Admin' : 'User'}</span>

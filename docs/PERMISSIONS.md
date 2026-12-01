@@ -37,6 +37,10 @@ Quyền xem task theo chuẩn: admin OR creator OR assignee OR user thuộc nhó
 
 Các quyết định quyền đã xác nhận được ghi ở ma trận trên. Một số thao tác frontend legacy có thể không nhất quán; quyền backend/route phải là nguồn enforce, và sai lệch đã xác minh cần được ghi trong `bug-log.md`.
 
+## Lưu trữ link
+
+Tài khoản đăng nhập được xem, mở và thêm link. Chủ sở hữu sửa/xóa link do mình tạo. Admin sửa/xóa mọi link. Bản hiện tại kiểm quyền ở frontend trên dữ liệu localStorage cùng origin và cùng hồ sơ trình duyệt. Quy tắc phân quyền phía máy chủ thuộc giai đoạn API/MySQL.
+
 ## Hiện trạng triển khai
 
 - Auth và các API miền hiện đã có; quyền phải dựa trên JWT và dữ liệu backend. Không dùng role được gửi trong payload để authorize.
