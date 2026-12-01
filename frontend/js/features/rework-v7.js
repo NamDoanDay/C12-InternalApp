@@ -425,7 +425,10 @@ catalogsWorkspace = function () {
   const counts = Object.fromEntries(catalogTypesV7.map(type => [type, state.documents.filter(d => !d.archived && (d.documentType || d.type) === type).length]));
   return head('Danh mục văn bản', '', btn('Thêm văn bản', 'new-catalog-v7', 'plus', 'primary')) +
     `<section class="surface catalog-v7-panel">
-      <div class="kanban-tabs catalog-v7-tabs"><button class="kanban-tab-btn ${catalogTypeFilter === 'all' ? 'active' : ''}" data-catalog-type-v7="all">Tất cả (${state.documents.filter(d => !d.archived).length})</button>${catalogTypesV7.map(type => `<button class="kanban-tab-btn ${catalogTypeFilter === type ? 'active' : ''}" data-catalog-type-v7="${esc(type)}">${esc(type)} (${counts[type]})</button>`).join('')}</div>
+      <div class="accent-tabs catalog-v7-tabs" role="group" aria-label="Loại văn bản">${[
+        ['all', 'Tất cả', state.documents.filter(d => !d.archived).length, 'folder'],
+        ...catalogTypesV7.map(type => [type, type, counts[type], ({ Luật: 'book', 'Báo cáo': 'chart', 'Văn bản cấp tài nguyên': 'tree' })[type] || 'file'])
+      ].map(([type, label, count, glyph]) => `<button type="button" class="accent-tab" aria-pressed="${catalogTypeFilter === type}" data-catalog-type-v7="${esc(type)}">${icon(glyph)}<span>${esc(label)} (${count})</span></button>`).join('')}</div>
       <label class="task-search catalog-v7-search">${icon('search')}<input id="catalogSearchV7" value="${esc(catalogSearchV7)}" placeholder="Tìm loại, số, ngày phát hành hoặc trích yếu..."></label>
       <div id="catalogTableV7">${catalogTableV7()}</div>
     </section>`;

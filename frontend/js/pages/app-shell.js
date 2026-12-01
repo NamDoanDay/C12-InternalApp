@@ -16,8 +16,10 @@ function renderHeader() {
   return `<header class="header">
     <div class="header-left">
       ${ib('menu', 'nav', 'Đóng mở điều hướng')}
-      <span class="brand-mark">C12</span>
-      <span class="brand">P4.T1 - Internal App</span>
+      <button type="button" class="brand-home" data-page="home" aria-label="Về Trang chính">
+        <span class="brand-mark">C12</span>
+        <span class="brand">P4.T1 - Internal App</span>
+      </button>
     </div>
     <div class="header-center">
       <div class="global-search">

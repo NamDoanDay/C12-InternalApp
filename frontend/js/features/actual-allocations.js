@@ -14,9 +14,9 @@ const allocationNumericValue = value => {
 };
 
 function allocationViewTabs() {
-  return `<nav class="surface allocation-tabs" aria-label="Chế độ cấp phát">${[
-    ['resources', 'Cấp phát theo công văn'], ['actual-allocations', 'Cấp phát thực tế']
-  ].map(([target, label]) => `<button type="button" class="btn ${page === target ? 'primary' : ''}" data-page="${target}" aria-current="${page === target ? 'page' : 'false'}">${label}</button>`).join('')}</nav>`;
+  return `<nav class="accent-tabs allocation-tabs" aria-label="Chế độ cấp phát">${[
+    ['resources', 'Cấp phát theo công văn', 'file'], ['actual-allocations', 'Cấp phát thực tế', 'chart']
+  ].map(([target, label, glyph]) => `<button type="button" class="accent-tab" data-page="${target}" aria-current="${page === target ? 'page' : 'false'}">${icon(glyph)}<span>${label}</span></button>`).join('')}</nav>`;
 }
 
 function allocationSourceRows(record, documentId) {
@@ -62,18 +62,18 @@ function actualAllocationWorkspace() {
     <div class="allocation-layout">
       <section class="surface allocation-panel allocation-selector">
         <h2>Đơn vị</h2>
-        <div class="allocation-actions">${['Địa phương', 'Bộ ngành'].map(option => `<button type="button" class="btn ${option === level ? 'primary' : ''}" aria-pressed="${option === level}" data-allocation-level="${option}">${option}</button>`).join('')}</div>
+        <div class="allocation-levels">${['Địa phương', 'Bộ ngành'].map(option => `<button type="button" class="btn ${option === level ? 'primary' : ''}" aria-pressed="${option === level}" data-allocation-level="${option}">${option}</button>`).join('')}</div>
         <input data-allocation-search="unitSearch" aria-label="Tìm đơn vị" placeholder="Tìm đơn vị…" value="${esc(unitSearch)}">
         <div class="allocation-list">${listing(units.filter(name => normV7(name).includes(normV7(unitSearch))), 'unit', unitKey, unit, unitKey, 'Chưa có đơn vị phù hợp.')}</div>
       </section>
       ${unit && units.includes(unit) ? `<section class="surface allocation-panel allocation-selector"><h2>Danh sách công văn</h2>
         <div class="allocation-list">${listing(documents, 'document', item => item.id, documentId, item => item.no || 'Công văn chưa có số', 'Đơn vị chưa có công văn đăng ký.')}</div></section>` : ''}
       ${doc ? `<section class="surface allocation-panel allocation-data">
-        <div class="allocation-actions">
-          <input data-allocation-search="search" aria-label="Tìm cơ quan hoặc hệ thống" placeholder="Tìm cơ quan hoặc hệ thống…" value="${esc(search)}">
+        <div class="allocation-filters">
+          <label class="allocation-search">${icon('search')}<input type="search" data-allocation-search="search" aria-label="Tìm cơ quan hoặc hệ thống" placeholder="Tìm cơ quan hoặc hệ thống…" value="${esc(search)}"></label>
           <select data-allocation-system aria-label="Lọc theo hệ thống"><option value="">Tất cả hệ thống</option>${records.map(record => `<option value="${esc(record.id)}" ${system === record.id ? 'selected' : ''}>${esc(record.system)}</option>`).join('')}</select>
         </div>
-        <div class="allocation-actions">
+        <div class="allocation-actions allocation-table-actions">
           ${[['row','Thêm hàng'], ['column','Thêm cột']].map(([action,label]) => `<button type="button" class="btn" data-allocation-add="${action}" ${records.some(canEditResourceV7) ? '' : 'disabled'}>${esc(label)}</button>`).join('')}
         </div>
         ${actualAllocationTables.map(([kind, label]) => actualAllocationTable(kind, label, doc, displayed, resourceDocColumnsV7(doc.id, records))).join('')}

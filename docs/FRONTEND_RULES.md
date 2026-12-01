@@ -14,6 +14,8 @@ Floating Glassmorphism tối giản: panels như các bề mặt nổi trên n�
 - Hỗ trợ cả `-webkit-backdrop-filter` và `backdrop-filter`; có fallback bán trong suốt khi blur không hỗ trợ.
 - Border sáng mảnh, shadow mềm; tránh border màu cứng và nền đục gây mất chất liệu kính.
 - Theme cá nhân, ảnh nền, màu chữ và chế độ LIGHT/DARK là các thiết lập riêng; chuyển theme phải cập nhật đồng bộ.
+- Hover của nút nền Primary Accent dùng `--action-hover`, pha 88% màu `--action` hiện tại với 12% đen. Các trạng thái đang chọn có nền kính pha accent dùng sắc hover này ở mức đậm hơn, giữ màu chữ theo theme.
+- Ảnh nền mặc định dùng `--default-workspace-image` trong `legacy.css`. Hiển thị giữa viewport với `cover`, giữ tỷ lệ gốc và không lặp. Gradient của theme làm nền dự phòng; thiết lập ảnh nền cá nhân tiếp tục được ưu tiên.
 
 ### 2.1 Token nền và phân tầng hiện có
 
@@ -50,7 +52,11 @@ Form/chi tiết có lớp rõ hơn surface chung để chữ không chìm: LIGHT
 - Các phần tử con trong flex/grid cần `min-width: 0`; cho phép wrap và giới hạn overflow tại đúng vùng cuộn.
 - `overflow-x` không được tạo thanh ngang ở app shell; bảng rộng được cuộn trong table container.
 - Sidebar collapsed phải rời khỏi vùng nhìn/luồng, không để lại dải mờ; main phải tận dụng phần không gian giải phóng.
+- Sidebar dùng hàng điều hướng gọn, vẫn cuộn được khi màn hình thấp. Cụm thương hiệu trên header là nút về Trang chính.
+- Tab Quản lý tài nguyên và Danh mục văn bản dùng thanh pill có icon. Đơn vị hoặc công văn đang chọn dùng nền pha Primary Accent, vạch màu bên trái như mục đang chọn trên sidebar và trạng thái `aria-pressed`. Ba bảng cấp phát thực tế nằm trong các card riêng. Hai ô tìm kiếm/lọc cao 40px và nhóm thao tác bảng căn phải.
 - Bảng có cột cố định/rộng hợp lý; không để text/control chồng lên scrollbar.
+- Scrollbar chung áp dụng cho trang và vùng cuộn con, kể cả `.custom-scrollbar`. Trên trình duyệt hỗ trợ WebKit pseudo-element, thanh dọc và ngang đều 8px, rãnh trong suốt và thumb bo 9999px. Màu thumb pha Primary Accent với token nền và chữ của theme LIGHT/DARK. Hover tăng tỷ lệ màu chữ để nổi rõ hơn. Fallback dùng `scrollbar-width: thin` và cùng màu thumb.
+- `.nav-intro` chỉ dùng `text-align: center` và `margin-bottom: 8px`. `.global-search` cao 70% vùng chứa trực tiếp; kính lúp và phím tắt căn giữa dọc. Bỏ viền ngoài `.theme-pill-toggle` và giữ track cùng trạng thái focus.
 - Modal/drawer khóa scroll nền; chỉ một vùng nội dung chính có scroll. Đóng bằng X, backdrop hoặc Esc phải khôi phục scroll.
 - Kanban công việc luôn ba cột aggregate status; filter chỉ đổi task trong cột, không đổi số cột.
 

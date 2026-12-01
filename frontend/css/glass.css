@@ -179,12 +179,25 @@ textarea {
   border-color: rgba(255, 255, 255, 0.72);
 }
 
+.btn.primary:hover:where(:not(:disabled)),
+.quick-chip.primary:hover:where(:not(:disabled)) {
+  background-color: var(--action-hover, var(--action));
+  border-color: var(--action-hover, var(--action));
+}
+
+.quick-chip.primary:hover {
+  color: #fff;
+}
+
+.dark .quick-chip.primary:hover {
+  color: #0f172a;
+}
+
 .sidebar {
   display: flex;
   flex-direction: column;
 }
 
-.sidebar > .nav-intro,
 .sidebar > .nav-link,
 .sidebar > .nav-group,
 .sidebar > .divider {
@@ -235,6 +248,11 @@ textarea {
 
 .sidebar .nav-link:hover {
   color: var(--text-primary);
+}
+
+.sidebar .nav-link.active:hover {
+  background-color: color-mix(in srgb, var(--action-hover) 18%, var(--glass-bg));
+  border-color: color-mix(in srgb, var(--action-hover) 38%, var(--glass-border));
 }
 
 :where(button, a, input, select, textarea, [tabindex]):focus-visible {
@@ -372,17 +390,6 @@ textarea {
 
 .task-detail-drawer .task-detail-body > * {
   min-width: 0;
-}
-
-.task-drawer-layout::-webkit-scrollbar {
-  width: 10px;
-}
-
-.task-drawer-layout::-webkit-scrollbar-thumb {
-  border: 3px solid transparent;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--text-muted) 34%, transparent);
-  background-clip: padding-box;
 }
 
 /* Task workspace surfaces group related title/actions and view/filter controls. */
@@ -563,7 +570,6 @@ textarea {
   flex: 1 1 420px;
   gap: 18px;
   border-bottom-color: var(--glass-border);
-  scrollbar-width: thin;
 }
 
 .task-controls-surface .kanban-tab-btn {
@@ -593,6 +599,11 @@ textarea {
   color: var(--text-primary);
   background: color-mix(in srgb, var(--action) 18%, var(--glass-bg));
   border-color: color-mix(in srgb, var(--action) 42%, var(--glass-border));
+}
+
+.task-controls-surface .view-toggle-btn.active:hover {
+  background-color: color-mix(in srgb, var(--action-hover) 22%, var(--glass-bg));
+  border-color: color-mix(in srgb, var(--action-hover) 46%, var(--glass-border));
 }
 
 .task-controls-surface .controls-container {
@@ -956,8 +967,8 @@ html.modal-open #main {
 }
 
 #app .sidebar {
-  top: 88px;
-  bottom: 16px;
+  top: 80px;
+  bottom: 8px;
   left: 16px;
   width: 260px;
   min-width: 260px;
@@ -1054,8 +1065,6 @@ html.dark .quick-card:hover {
   }
 
   #app .sidebar {
-    top: 72px;
-    bottom: 10px;
     left: 10px;
     width: min(260px, calc(100vw - 36px));
     min-width: 0;
@@ -1706,7 +1715,6 @@ html.dark .activity-item {
 .drawer-body,
 .modal-body,
 .modal-foot,
-.sidebar > .nav-intro,
 .sidebar > .nav-foot {
   background-color: var(--glass-shell-bg);
 }
@@ -1727,10 +1735,6 @@ html.dark #app .sidebar {
 
 .modal-foot {
   border-top-color: color-mix(in srgb, var(--glass-border) 76%, transparent);
-}
-
-.sidebar > .nav-intro {
-  border-bottom-color: color-mix(in srgb, var(--glass-border) 76%, transparent);
 }
 
 .sidebar > .nav-foot {

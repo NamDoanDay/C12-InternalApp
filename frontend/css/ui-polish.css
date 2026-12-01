@@ -234,6 +234,82 @@ html.dark {
   background: var(--glass-row-hover) !important;
 }
 
+.accent-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 4px;
+  border: 1px solid var(--glass-border);
+  border-radius: 24px;
+  background: var(--glass-control-bg);
+  box-shadow: var(--glass-shadow);
+}
+
+.accent-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 5px 13px;
+  border-radius: 9999px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.accent-tab svg { width: 16px; height: 16px; flex: none; }
+.accent-tab:hover { background: var(--glass-content-bg); }
+.accent-tab:is([aria-current="page"], [aria-pressed="true"]) { background: var(--action); color: #fff; }
+.dark .accent-tab:is([aria-current="page"], [aria-pressed="true"]) { color: #0f172a; }
+.accent-tab:is([aria-current="page"], [aria-pressed="true"]):hover { background: var(--action-hover, var(--action)); }
+
+.accent-tabs.catalog-v7-tabs > .accent-tab {
+  border: 1px solid color-mix(in srgb, var(--text-primary) 22%, var(--glass-border));
+}
+
+.accent-tabs.catalog-v7-tabs > .accent-tab[aria-pressed="true"] {
+  border-color: var(--action);
+}
+
+.catalog-v7-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.catalog-v7-search > :is(input, svg) {
+  grid-area: 1 / 1;
+}
+
+.catalog-v7-search > svg {
+  position: relative;
+  inset: auto;
+  align-self: center;
+  justify-self: start;
+  margin-inline-start: 12px;
+  z-index: 1;
+}
+
+.brand-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.brand-home:hover .brand-mark { background: var(--action-hover, var(--action)); }
+
+#app .sidebar :is(.nav-link, .nav-group) {
+  min-height: 32px;
+  padding-block: 4px;
+  margin-block: 1px;
+}
+
+#app .sidebar > .nav-foot { padding: 8px 10px; }
+#app .sidebar > .nav-foot p { margin-top: 4px; }
+
 .nav-foot {
   border-color: var(--glass-border);
   background-color: var(--glass-shell-bg, var(--glass-bg));
@@ -925,10 +1001,44 @@ html.dark {
   position: relative;
   display: flex;
   align-items: center;
-  height: 50%;
-  min-height: 30px;
-  max-height: 36px;
+  height: 70%;
+  min-height: 0;
   min-width: 0;
+}
+
+#app .theme-pill-toggle {
+  border: 0;
+}
+
+:root,
+:root.dark {
+  --scrollbar-thumb: color-mix(in srgb, var(--action) 65%, color-mix(in srgb, var(--app) 45%, var(--text-primary)));
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--scrollbar-thumb) 75%, var(--text-primary));
+}
+
+:is(html, body, body *, .custom-scrollbar)::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+:is(html, body, body *, .custom-scrollbar)::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+:is(html, body, body *, .custom-scrollbar)::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 9999px;
+}
+
+:is(html, body, body *, .custom-scrollbar)::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  :is(html, body, body *, .custom-scrollbar) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
 #app .global-search input {

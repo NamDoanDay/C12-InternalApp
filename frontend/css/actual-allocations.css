@@ -1,20 +1,37 @@
 .allocation-layout {
   display: grid;
-  grid-template-columns: minmax(10rem, 1fr) minmax(9rem, .85fr) minmax(0, 3fr);
+  grid-template-columns: minmax(11.5rem, 1fr) minmax(9rem, .85fr) minmax(0, 3fr);
   gap: 16px;
   align-items: stretch;
 }
 
-.allocation-tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 16px; margin-bottom: 16px; }
+.allocation-tabs { margin-bottom: 16px; }
 .allocation-panel { min-width: 0; display: grid; gap: 12px; padding: 16px; }
+.allocation-data { gap: 18px; }
 .allocation-panel h2, .allocation-panel h3 { margin: 0; }
 .allocation-selector { display: flex; flex-direction: column; align-items: stretch; }
 .allocation-list { display: grid; gap: 8px; max-height: 24rem; overflow: auto; }
 .allocation-choice { justify-content: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; }
-.allocation-choice.active { background: color-mix(in srgb, var(--action) 18%, transparent); border-color: var(--action); }
+#app .allocation-choice[aria-pressed="true"] {
+  background-color: color-mix(in srgb, var(--action) 18%, var(--glass-bg));
+  border-color: color-mix(in srgb, var(--action) 40%, var(--glass-border));
+  box-shadow: inset 3px 0 0 var(--action);
+  color: var(--text-primary);
+  font-weight: 700;
+}
+#app .allocation-choice[aria-pressed="true"]:hover {
+  background-color: color-mix(in srgb, var(--action-hover, var(--action)) 24%, var(--glass-bg));
+}
+.allocation-levels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.allocation-levels .btn { justify-content: center; padding-inline: 4px; font-size: 12px; white-space: normal; }
 .allocation-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.allocation-actions :is(select, input) { flex: 1 1 10rem; min-width: 0; max-width: 100%; }
-.allocation-table-panel { min-width: 0; display: grid; gap: 8px; }
+.allocation-table-actions { justify-content: flex-end; }
+.allocation-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 8px; }
+.allocation-filters :is(input, select) { box-sizing: border-box; width: 100%; height: 40px; min-height: 0; }
+.allocation-search { position: relative; min-width: 0; }
+.allocation-search svg { position: absolute; top: 50%; left: 12px; transform: translateY(-50%); width: 16px; height: 16px; color: var(--text-icon); pointer-events: none; }
+.allocation-search input { padding-inline-start: 36px; }
+.allocation-table-panel { min-width: 0; display: grid; gap: 10px; padding: 12px; border: 1px solid var(--glass-border); border-radius: 14px; background: var(--glass-content-bg); box-shadow: var(--glass-shadow); }
 .allocation-scroll { overflow: auto; border: 1px solid var(--glass-border); border-radius: 12px; }
 .allocation-table { min-width: 100%; width: max-content; }
 .allocation-table :is(th, td) { padding: 6px 10px; font-size: .8rem; max-width: 16rem; overflow-wrap: anywhere; }
