@@ -104,8 +104,8 @@ function taskDetailContent(t, current, readonly = false, docContext = '') {
   <div class="change-log">
     ${current.revisions.slice().reverse().map(r => `<div style="padding:8px 0 8px 12px;border-left:2px solid var(--action);margin-bottom:8px">
       <strong>${esc(r.action)}</strong>
-      <small style="color:var(--muted);display:block">${fmt(r.at)} · ${esc(userName(r.actorId))}</small>
-      ${r.changes.map(c => `<p class="small" style="margin:3px 0">${esc(c.field)}: <span style="text-decoration:line-through;color:var(--muted)">${esc(shortValue(c.old))}</span> → <strong>${esc(shortValue(c.new))}</strong></p>`).join('')}
+      <small style="color:var(--muted);display:block">${esc(revisionSubtitle(r.actorName || userName(r.actorId), r.at))}</small>
+      ${r.changes.map((c, i) => typeof c === 'string' ? `<p class="small">${esc(r.fields?.[i] || c)}</p>` : `<p class="small" style="margin:3px 0">${esc(c.field)}: <span style="text-decoration:line-through;color:var(--muted)">${esc(shortValue(c.old))}</span> → <strong>${esc(shortValue(c.new))}</strong></p>`).join('')}
     </div>`).join('')}
   </div></section>`;
 }
@@ -143,13 +143,13 @@ function bindTaskDetails(current, readonly = false) {
   });
 }
 
-async function taskDrawer(id, revisionId = '') {
-  let current = taskBy(id);
-  if (!current || !M.canView(state, me(), current)) return toast('Bạn không có quyền xem công việc này.');
+async function taskDrawer(id, revisionId = '', { live = false } = {}) {
+  let current = live ? C12Api.mapTask(await C12Api.get('/tasks/' + encodeURIComponent(id))) : taskBy(id);
+  if (!current || (!live && !M.canView(state, me(), current))) return toast('Bạn không có quyền xem công việc này.');
   if (window.C12Api?.authenticated) {
     try {
       const [history, comments] = await Promise.all([C12Api.get(`/tasks/${encodeURIComponent(id)}/history`), C12Api.get(`/tasks/${encodeURIComponent(id)}/comments`)]);
-      current.revisions = history.slice().reverse().map(item => ({ id: item.id, action: item.action, at: item.createdAt, actorName: item.actorName, changes: typeof item.changes === 'string' ? JSON.parse(item.changes) : item.changes || [], data: typeof item.snapshot === 'string' ? JSON.parse(item.snapshot) : item.snapshot || current }));
+      current.revisions = history.slice().reverse().map(item => ({ id: item.id, fields: item.fields, action: item.title || item.action, at: item.createdAt, actorName: item.actorName, changes: typeof item.changes === 'string' ? JSON.parse(item.changes) : item.changes || [], data: typeof item.snapshot === 'string' ? JSON.parse(item.snapshot) : item.snapshot || current }));
       current.comments = comments.map(item => ({ id: item.id, text: item.body, at: item.createdAt, authorName: item.authorName }));
     } catch (error) { C12Api.report(error); }
   }
@@ -165,7 +165,7 @@ async function taskDrawer(id, revisionId = '') {
         ${current.revisions.slice().reverse().map(r => `
           <button class="timeline-btn ${r.id === revisionId ? 'selected' : ''}" data-task-revision="${r.id}" style="width:100%;text-align:left">
             <strong>${esc(r.action)}</strong>
-            <small style="display:block;color:var(--muted)">${fmt(r.at)}</small>
+            <small style="display:block;color:var(--muted)">${esc(revisionSubtitle(r.actorName || userName(r.actorId), r.at))}</small>
             <span style="font-size:11px">${esc(r.actorName || userName(r.actorId))}</span>
           </button>
         `).join('')}
@@ -414,4 +414,13 @@ function legacyDrawer(id) {
     };
     taskForm(null, data);
   });
+}
+
+function revisionSubtitle(actor, at) {
+  const date = new Date(at);
+  if (!Number.isFinite(+date)) return actor || '—';
+  const tz = { timeZone: 'Asia/Ho_Chi_Minh' };
+  const day = date.toLocaleDateString('vi-VN', { ...tz, day:'2-digit', month:'2-digit', year:'numeric' });
+  const time = date.toLocaleTimeString('vi-VN', { ...tz, hour:'2-digit', minute:'2-digit', hour12:false });
+  return [actor, day + ' | ' + time].filter(Boolean).join(' · ');
 }

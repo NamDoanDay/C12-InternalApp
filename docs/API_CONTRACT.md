@@ -8,7 +8,7 @@ Trạng thái code hiện tại cần đối chiếu với checklist `docs/IMPLE
 - List trả `{ data: [], page: { limit, offset, total } }`; mặc định 50, tối đa 200. Filter/sort phải nằm trong allowlist.
 - Thành công: `{ data, meta?: { requestId, version } }`. Tạo trả `201`; cập nhật `200`; archive/restore trả `200`; không dùng HTTP `DELETE` cho entity nghiệp vụ vì phải bảo toàn liên kết.
 - Mọi ghi nhận `actorId` từ access JWT, không từ body. Body update gửi `version` hiện biết; version cũ nhận `409 CONFLICT`.
-- Upload hiện nhận body `application/octet-stream` tối đa 2 MiB; tên qua `x-file-name`, MIME cho phép qua `x-file-media-type`. API trả metadata, không trả base64 trong task/resource.
+- Upload hiện nhận body `application/octet-stream` tối đa 60 MB (60.000.000 byte); tên qua `x-file-name`, MIME cho phép qua `x-file-media-type`. API trả metadata, không trả base64 trong task/resource. GET nội dung chọn provider theo từng bản ghi. Giới hạn trả FILE_TOO_LARGE (413), nội dung thiếu trả FILE_MISSING (404), lỗi truy cập kho trả FILE_STORAGE_UNAVAILABLE (503).
 - Swagger UI nội bộ tại `/api/docs`, OpenAPI JSON tại `/api/openapi.json`. OpenAPI mô tả route inventory, success DTO refs, binary response, request schemas, query names, auth/policy metadata và common error refs. Structural tests không xác minh field-by-field giữa mọi DTO và runtime serializer hoặc đầy đủ mọi query constraint; đây là giới hạn coverage không chặn nghiệm thu Phase 3. Production hiện giới hạn docs admin-only.
 
 ## 2. Thành công, lỗi và mã HTTP
@@ -129,7 +129,7 @@ Appendix payload có `columns`, `sharedRows`, `privateRows`; schema giới hạn
 | GET/POST | `/knowledge` | Filter cấp/cơ quan/loại; đọc user, ghi admin |
 | GET/PATCH | `/knowledge/{id}` | Chi tiết/update admin |
 | POST | `/knowledge/{id}/archive`, `/knowledge/{id}/restore` | Giữ tài liệu và lịch sử |
-| POST | `/files` | Upload binary tối đa 2 MiB vào `FILE_STORAGE_DIR`; metadata response |
+| POST | `/files` | Upload binary tối đa 60 MB (60.000.000 byte) qua provider theo cấu hình; metadata response |
 | GET | `/files/{id}/content` | Download sau authorization theo entity/file relation |
 | POST | `/files/{id}/archive`, `/files/{id}/restore` | Ẩn/khôi phục file; giữ references, không xóa bytes trong phiên bản đầu |
 | GET | `/notifications` | Thông báo của user hiện tại; `unread=true`, `limit`, `offset`; trả `unreadCount` |
@@ -192,3 +192,7 @@ Yêu cầu kiến trúc: outbox và audience được ghi cùng transaction nghi
 ## 7. Swagger/OpenAPI
 
 Code OpenAPI nằm ở `backend/src/openapi.js`. Bản hiện tại mô tả chính xác method/path inventory, concrete success DTO refs, binary XLSX/file responses, request schemas cho luồng ghi, query names, global/public auth, `x-auth`/`x-policy` và common error responses. OpenAPI unit tests đạt 6/6; backend integration suite mới nhất đạt 23/23 trên MySQL 8.4 tmpfs-only biệt lập. Coverage tests kiểm tra cấu trúc schema/metadata và tham chiếu hợp đồng, chưa so khớp mọi field với tất cả runtime serializers hoặc kiểm mọi giá trị query constraint; đây là giới hạn non-blocking được ghi nhận trong Phase 3. Swagger UI hiện giới hạn cho admin trong production.
+
+## Calendar và Activity
+
+GET /api/v1/activity nhận date theo ngày Việt Nam (bỏ trống để xem tất cả), q, limit 1–100 (mặc định 30) và cursor từ trang trước. Trả data.items và data.nextCursor theo thời gian, ID giảm dần. Mỗi mục gồm id, entityType, entityId, title, actorName, createdAt và deleted. GET /api/v1/activity/{id} bổ sung changes và snapshot nhận diện đối tượng. Với bản ghi đã xóa, snapshot lấy thông tin nhận diện từ mốc xóa nếu có. Drawer của bản ghi đang hoạt động tải chi tiết qua endpoint task hoặc tài nguyên tương ứng. Cả hai endpoint dùng quyền hiện tại cho bản ghi còn hoạt động và danh sách người xem tại lần xóa gần nhất cho bản ghi đã lưu trữ. Chi tiết ngoài phạm vi trả 404. Tham số sai trả 422.

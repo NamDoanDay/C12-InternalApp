@@ -15,7 +15,7 @@ Workspace nội bộ tiếng Việt để theo dõi công việc, danh mục vă
 - **Kiến thức tổ:** bài viết/tài liệu có metadata cấp ban hành, cơ quan, loại văn bản và bộ lọc.
 - **Cây sơ đồ tổ:** graph theo nhánh nhóm; kéo thả thành viên cập nhật nhóm hiện tại.
 - **Quản lý nhân sự:** Person, liên kết User, tài khoản và duyệt đăng ký.
-- **Thống kê:** tổng hợp task theo phạm vi người dùng; một số widget hoạt động/lịch là fixture, không phải dữ liệu trực tiếp.
+- **Thống kê:** tổng hợp task theo phạm vi người dùng; Calendar và Activity hiển thị lịch sử task và tài nguyên theo ngày và quyền xem.
 - **Đăng nhập/tài khoản:** hiện frontend dùng auth API/JWT và quy trình account lifecycle backend. Mô tả đăng nhập User demo, đăng ký cục bộ và chuyển role trong prototype trước đây chỉ là lịch sử, không phải hành vi hiện hành.
 - **Tìm kiếm/thông báo:** tìm kiếm toàn cục hiện chỉ tìm task theo title/mã/mô tả/aliases; các màn hình khác có filter/search riêng. Notification được sinh chủ yếu khi tạo task hoặc thêm assignee, có trạng thái đã đọc/chưa đọc và mở task liên quan.
 - **Chủ đề cá nhân:** đổi LIGHT/DARK, preset/màu chữ, accent, gradient/ảnh nền; tùy chọn lưu cục bộ theo trình duyệt và user demo.
@@ -36,4 +36,6 @@ Workspace nội bộ tiếng Việt để theo dõi công việc, danh mục vă
 
 Workspace hiện được tải từ API/MySQL và phân quyền qua backend; theme/palette lưu cục bộ. XLSX/Mammoth/font còn phụ thuộc CDN. Resource export hiện dựng XLSX từ tập filter, nhưng chưa được đối chiếu trực quan để khẳng định giống tuyệt đối workbook tham chiếu.
 
-Activity/lịch Thống kê còn fixture tĩnh tháng 11/2026. Database bootstrap không import localStorage cũ và không seed mock domain data; admin là tài khoản khởi tạo duy nhất, các domain rows do người dùng tạo sau. Backend hiện có JWT, transaction và outbox, nhưng reliability/coverage chưa hoàn tất theo checklist phase. Các đoạn mô tả local login/session ở tài liệu prototype được giữ chỉ làm lịch sử.
+Database bootstrap không import localStorage cũ và không seed mock domain data; admin là tài khoản khởi tạo duy nhất, các domain rows do người dùng tạo sau. Backend hiện có JWT, transaction và outbox, nhưng reliability/coverage chưa hoàn tất theo checklist phase. Các đoạn mô tả local login/session ở tài liệu prototype được giữ chỉ làm lịch sử.
+
+Tệp đính kèm tối đa 60 MB/tệp. Máy đã chuyển kho lưu nội dung tệp sang MinIO riêng tư và giữ metadata, quyền, liên kết trong ứng dụng.

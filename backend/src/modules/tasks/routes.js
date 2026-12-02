@@ -1,3 +1,5 @@
+import { formatActivityTitle, activityFields } from '../activity/format.js';
+import { isDeepStrictEqual } from 'node:util';
 import { Router } from 'express';
 import { randomUUID, createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -124,10 +126,10 @@ export function createTasksRouter({ pool }) {
       const id = uuid(req.params.id);
       await assertTaskVisible(pool, req.auth, id);
       const [rows] = await pool.execute(
-        `SELECT r.id, r.action, r.changes_json, r.snapshot_json, r.created_at, u.display_name AS actor_name
-         FROM entity_revisions r JOIN app_users u ON u.id = r.actor_id WHERE r.entity_type = 'task' AND r.entity_id = ? ORDER BY r.created_at DESC`, [id]
+        `SELECT r.id, r.action, r.changes_json, r.snapshot_json, r.created_at, COALESCE(r.actor_name_at_write,u.display_name) AS actor_name,t.task_code
+         FROM entity_revisions r JOIN app_users u ON u.id = r.actor_id JOIN tasks t ON t.id=r.entity_id WHERE r.entity_type = 'task' AND r.entity_id = ? ORDER BY r.created_at DESC`, [id]
       );
-      res.json({ data: rows.map(row => ({ id: row.id, action: row.action, changes: row.changes_json, snapshot: row.snapshot_json, createdAt: row.created_at, actorName: row.actor_name })) });
+      res.json({ data: rows.map(row => ({ id: row.id, title: formatActivityTitle({entityType:"task", taskCode:row.task_code, action:row.action, changes:row.changes_json}), fields:activityFields(row.changes_json), action: row.action, changes: row.changes_json, snapshot: row.snapshot_json, createdAt: row.created_at, actorName: row.actor_name })) });
     } catch (error) { next(error); }
   });
 
@@ -153,6 +155,7 @@ export function createTasksRouter({ pool }) {
       if (req.auth.role !== 'admin' && task.created_by !== req.auth.userId && !task.is_assignee) throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền bình luận công việc này.');
       const commentId = randomUUID();
       await connection.execute('INSERT INTO task_comments (id, task_id, author_id, body) VALUES (?, ?, ?, ?)', [commentId, id, req.auth.userId, input.body]);
+      await recordRevision(connection, { entityType: 'task', entityId: id, actorId: req.auth.userId, action: 'comment_added', changes: ['comment'], snapshot: { commentId } });
       await enqueueOutbox(connection, { eventType: 'task.comment.created', aggregateType: 'task', aggregateId: id, payload: { taskId: id, commentId }, requestId: req.id, recipients: await taskAudience(connection, id, req.auth.userId) });
       await connection.commit();
       res.status(201).json({ data: { id: commentId, taskId: id, body: input.body } });
@@ -188,11 +191,15 @@ export function createTasksRouter({ pool }) {
       if (input.fileIds) {
         const [fileRows] = await connection.execute('SELECT file_id FROM task_file_links WHERE task_id = ? AND ended_at IS NULL', [id]);
         await replaceTaskFiles(connection, id, fileRows.map(row => row.file_id), input.fileIds, req.auth.userId);
-        changes.push('fileIds');
+        if (fileRows.length !== input.fileIds.length || fileRows.some(row => !input.fileIds.includes(row.file_id))) changes.push('fileIds');
       }
       const columns = { title: 'title', description: 'description', workflowStatus: 'workflow_status', managementGroupId: 'management_group_id', startAt: 'start_at', dueAt: 'due_at', customTable: 'custom_table', customFields: 'custom_fields' };
       const sets = []; const values = [];
       for (const [key, column] of Object.entries(columns)) if (key in input) {
+        const equal = ['startAt', 'dueAt'].includes(key)
+          ? (current[column] ? +new Date(current[column]) : null) === (input[key] ? +new Date(input[key]) : null)
+          : isDeepStrictEqual(current[column] ?? null, input[key] ?? null);
+        if (equal) continue;
         changes.push(key); sets.push(`${column} = ?`);
         const value = input[key];
         values.push(['customTable', 'customFields'].includes(key) ? JSON.stringify(value) : ['startAt', 'dueAt'].includes(key) ? (value ? new Date(value) : null) : value || null);
@@ -201,14 +208,14 @@ export function createTasksRouter({ pool }) {
       if (input.assigneeIds) {
         const next = [...new Set(input.assigneeIds)];
         await replaceAssignees(connection, id, currentAssignees, next, req.auth.userId);
-        changes.push('assigneeIds');
+        if (next.length !== currentAssignees.length || next.some(item => !currentAssignees.includes(item))) changes.push('assigneeIds');
       }
       if ('documentId' in input || 'document' in input) {
         if (current.task_type !== 'document') throw new AppError(422, 'VALIDATION_ERROR', 'Chỉ task xử lý văn bản được liên kết văn bản chính.');
         const documentId = await resolveDocument(connection, input.document, input.documentId, req.auth.userId, req.id);
-        sets.push('primary_document_id = ?'); values.push(documentId); changes.push('documentId');
+        sets.push('primary_document_id = ?'); values.push(documentId); if (documentId !== current.primary_document_id) changes.push('documentId');
       }
-      if (!sets.length) sets.push('version = version');
+      if (!changes.length) { await connection.commit(); return res.json({ data: { id, changes, version } }); }
       sets.push('version = version + 1', 'updated_at = CURRENT_TIMESTAMP(3)');
       values.push(id, version);
       await connection.execute(`UPDATE tasks SET ${sets.join(', ')} WHERE id = ? AND version = ?`, values);
@@ -473,10 +480,13 @@ export async function taskAudience(connection, taskId, actorId, assignees = [], 
   const [rows] = await connection.execute(
     `SELECT DISTINCT u.id FROM app_users u LEFT JOIN people p ON p.id = u.person_id
      WHERE u.status = 'active' AND u.archived_at IS NULL AND (
-       u.role = 'admin' OR u.id = ? OR u.id IN (${assignees.length ? assignees.map(() => '?').join(',') : "SELECT '' WHERE 1=0"})
+       u.role = 'admin' OR u.id = ?
+       OR EXISTS (SELECT 1 FROM tasks t WHERE t.id = ? AND (t.created_by = u.id OR EXISTS (SELECT 1 FROM person_group_memberships m WHERE m.person_id = p.id AND m.valid_to IS NULL AND m.group_id = t.management_group_id)))
+       OR EXISTS (SELECT 1 FROM task_assignees a WHERE a.task_id = ? AND a.user_id = u.id AND a.ended_at IS NULL)
+       OR u.id IN (${assignees.length ? assignees.map(() => '?').join(',') : "SELECT '' WHERE 1=0"})
        OR EXISTS (SELECT 1 FROM person_group_memberships m WHERE m.person_id = p.id AND m.valid_to IS NULL AND m.group_id = ?)
        OR EXISTS (SELECT 1 FROM task_assignees ta JOIN app_users au ON au.id = ta.user_id JOIN person_group_memberships am ON am.person_id = au.person_id AND am.valid_to IS NULL JOIN person_group_memberships um ON um.group_id = am.group_id AND um.person_id = p.id AND um.valid_to IS NULL WHERE ta.task_id = ? AND ta.ended_at IS NULL)
-     )`, [actorId, ...assignees, groupId || '', taskId]
+     )`, [actorId, taskId, taskId, ...assignees, groupId || '', taskId]
   );
   return rows.map(row => row.id);
 }
@@ -501,7 +511,7 @@ function archiveTask(pool, archived) {
       await connection.execute(
         archived ? 'UPDATE tasks SET archived_at = CURRENT_TIMESTAMP(3), version = version + 1 WHERE id = ?' : 'UPDATE tasks SET archived_at = NULL, version = version + 1 WHERE id = ?', [id]
       );
-      await recordRevision(connection, { entityType: 'task', entityId: id, actorId: req.auth.userId, action: archived ? 'archived' : 'restored' });
+      await recordRevision(connection, { entityType: 'task', entityId: id, actorId: req.auth.userId, action: archived ? 'archived' : 'restored', snapshot: task, deletionAudience: archived ? await taskAudience(connection, id, req.auth.userId) : null });
       await enqueueOutbox(connection, { eventType: archived ? 'task.archived' : 'task.restored', aggregateType: 'task', aggregateId: id, payload: { id, archived }, requestId: req.id, recipients: await taskAudience(connection, id, req.auth.userId) });
       await connection.commit();
       res.json({ data: { id, archived } });

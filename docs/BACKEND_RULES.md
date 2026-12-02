@@ -93,7 +93,7 @@ Tên thư mục/module là mục tiêu; trước khi tạo phải đối chiếu
 ## 8. Tệp, Excel và bảo vệ ứng dụng
 
 - File bytes lưu trên volume riêng của backend; MySQL lưu metadata, checksum, owner, archive state và liên kết. Download đi qua API có kiểm quyền; file được sinh tên opaque, kiểm tra MIME/signature/extension, giới hạn size/count, không thực thi trong web root. Không nhận path tùy ý.
-- Giữ giới hạn 2 MiB/file của frontend hiện có cho đến khi được thay đổi có quyết định; API áp giới hạn thực, không chỉ tin client. File ảnh theme là tùy chọn giao diện và không cần upload nghiệp vụ API trong giai đoạn đầu.
+- Tệp đính kèm tối đa 60.000.000 byte. UI kiểm tra kích thước, backend đếm byte từ stream và Nginx có giới hạn riêng cho endpoint upload. File ảnh theme là tùy chọn giao diện và không cần upload nghiệp vụ API trong giai đoạn đầu.
 - XLSX export resource nhận cùng filter như bảng, export toàn bộ tập kết quả có quyền; dữ liệu lấy từ truy vấn server và tạo file XLSX hợp lệ. DOCX/XLSX import phụ lục có thể parse/preview ở frontend, nhưng API validate payload chuẩn hóa trước khi persist.
 - CORS chỉ allowlist origin cấu hình; khi phục vụ cùng origin qua Nginx mặc định không mở rộng CORS. Dùng Helmet, rate limit (đặc biệt login/upload/export), body-size limits, secure cookies, TLS tại reverse proxy, prepared queries, HTML escaping và dependency audit.
 - Không trả stack trace ra production. Logs có request ID, user ID nếu đã xác thực, module, error code và DB correlation ID đã lọc.
@@ -104,3 +104,9 @@ Tên thư mục/module là mục tiêu; trước khi tạo phải đối chiếu
 - Integration test chạy trên MySQL test riêng, có migration từ schema trống; kiểm tra transaction rollback, archive không gỡ quan hệ, password hash/rotation, uniqueness và outbox.
 - API contract test so sánh OpenAPI; Socket test xác nhận unauthorized room/event không được nhận.
 - Test DB không dùng database người dùng hoặc volume phát triển. E2E chạy qua Nginx/Compose trên dữ liệu test riêng; xóa volume test không được nhắm nhầm `c12_internalapp` đang dùng.
+
+
+## Lưu tệp và Activity
+
+- Ghi tệp qua adapter dựa trên provider cấu hình. GET nội dung chọn provider theo metadata từng tệp và kiểm quyền trước khi mở stream. Khi giao dịch metadata thất bại, dọn object nếu xác định chưa commit. Nếu chưa thể dọn, ghi khóa đối soát và giữ bí mật cấu hình S3.
+- Activity dùng revision lưu trong transaction nghiệp vụ. Dùng formatter chung cho tiêu đề feed và timeline. Áp quyền trước tìm kiếm và phân trang, dùng phạm vi đã lưu tại mốc xóa cho bản ghi đã archive. Sắp giảm dần theo thời gian và ID. Đồng bộ giao diện bằng sự kiện Socket.IO sau commit.

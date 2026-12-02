@@ -1,10 +1,12 @@
+import { formatActivityTitle, activityFields } from '../activity/format.js';
+import { isDeepStrictEqual } from 'node:util';
 import { Router } from 'express';
 import { createHash, randomUUID } from 'node:crypto';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { AppError } from '../../http/errors.js';
 import { enqueueOutbox, recordRevision } from '../../db/write-helpers.js';
-import { createTaskInTransaction, validateTaskInput } from '../tasks/routes.js';
+import { createTaskInTransaction, validateTaskInput, taskAudience } from '../tasks/routes.js';
 import { defaultAppendixColumns, ensureDefaultAppendixSchema } from './appendix-schema.js';
 import { taskScopeSql } from '../tasks/domain.js';
 import { quickAssetDocumentInput, resolveQuickAssetDocument } from '../documents/routes.js';
@@ -205,11 +207,12 @@ export function createResourcesRouter({ pool }) {
       }
       if (pending.length) {
         const records = await hydrateResources(connection, pending);
+        const activityGroupId = randomUUID();
         for (const record of records) {
           await connection.execute('UPDATE resources SET direct_columns = ?, direct_rows = ?, version = ?, updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?',
             [JSON.stringify(record.directColumns), JSON.stringify(record.directRows), record.version, record.id]);
-          await recordRevision(connection, { entityType: 'resource', entityId: record.id, actorId: req.auth.userId, action: 'private_column_added', changes: ['directColumns', 'directRows'],
-            snapshot: { ...record, registeredDocumentIds: record.registeredDocuments.map(doc => doc.id), assetDocumentIds: record.assetDocuments.map(doc => doc.id) } });
+          await recordRevision(connection, { entityType: 'resource', entityId: record.id, actorId: req.auth.userId, action: 'private_column_added', changes: ['directColumns', name],
+            snapshot: { ...resourceSnapshot(record), activityGroupId, registeredDocumentIds: record.registeredDocuments.map(doc => doc.id), assetDocumentIds: record.assetDocuments.map(doc => doc.id) } });
           await enqueueResourceEvent(connection, { id: record.id, version: record.version, eventType: 'resource.updated', req, actorId: req.auth.userId });
         }
       }
@@ -227,6 +230,7 @@ export function createResourcesRouter({ pool }) {
       await connection.beginTransaction();
       const identity = identityKey(input), [matches] = await connection.execute('SELECT * FROM resources WHERE identity_key = ? AND archived_at IS NULL FOR UPDATE', [identity]);
       const existing = matches[0] || null;
+      const before = existing ? (await hydrateResources(connection, [existing]))[0] : null;
       const id = existing?.id || randomUUID();
       const current = existing ? await mergeExistingResource(connection, existing, input, req.auth) : input;
       if (input.quickAssetDocument) {
@@ -255,7 +259,12 @@ export function createResourcesRouter({ pool }) {
       for (const taskId of current.taskIds) if (!currentTaskIds.includes(taskId)) await linkExistingTask(connection, id, taskId, req.auth.userId, req.auth);
       const version = existing ? Number(existing.version) + 1 : 1;
       const snapshot = { id, ...resourceSnapshot(current), taskId: task?.id || null, merged: Boolean(existing), version };
-      await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: existing ? 'merged_by_identity' : 'created', changes: Object.keys(resourceSnapshot(current)), snapshot });
+      const changes = existing ? [...diffSnapshot(existing, current), ...relationChanges(before, (await hydrateResources(connection, [existing]))[0])] : Object.keys(resourceSnapshot(current));
+      if (existing && !changes.length) {
+        await connection.rollback();
+        return res.json({ data: { ...snapshot, version: Number(existing.version) } });
+      }
+      await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: existing ? 'merged_by_identity' : 'created', changes, snapshot });
       await enqueueResourceEvent(connection, { id, version, eventType: existing ? 'resource.updated' : 'resource.created', req, actorId: req.auth.userId });
       await connection.commit();
       res.status(existing ? 200 : 201).json({ data: snapshot });
@@ -289,14 +298,16 @@ export function createResourcesRouter({ pool }) {
       await assertResourceVisible(pool, req.auth, id);
       const scope = taskRevisionScope(req.auth);
       const [rows] = await pool.execute(
-        `SELECT r.id, r.entity_type, r.entity_id, r.action, r.changes_json, r.snapshot_json, r.created_at, u.display_name actor_name
+        `SELECT r.id, r.entity_type, r.entity_id, r.action, r.changes_json, r.snapshot_json, r.created_at, COALESCE(r.actor_name_at_write,u.display_name) actor_name,t0.task_code,rs.unit_name,rs.system_name
          FROM entity_revisions r JOIN app_users u ON u.id = r.actor_id
+         LEFT JOIN tasks t0 ON r.entity_type='task' AND t0.id=r.entity_id
+         LEFT JOIN resources rs ON r.entity_type='resource' AND rs.id=r.entity_id
          WHERE (r.entity_type = 'resource' AND r.entity_id = ?) OR (r.entity_type = 'task' AND r.entity_id IN (
            SELECT tr.task_id FROM task_resource_links tr JOIN tasks t ON t.id = tr.task_id
-           WHERE tr.resource_id = ? AND (${scope.sql})
+           WHERE tr.resource_id = ? AND t.archived_at IS NULL AND (${scope.sql})
          )) ORDER BY r.created_at DESC`, [id, id, ...scope.values]
       );
-      res.json({ data: rows.map(row => ({ id: row.id, entityType: row.entity_type, entityId: row.entity_id, action: row.action, changes: row.changes_json, snapshot: row.snapshot_json, createdAt: row.created_at, actorName: row.actor_name })) });
+      res.json({ data: rows.map(row => ({ id: row.id, entityType: row.entity_type, entityId: row.entity_id, title: formatActivityTitle({ entityType:row.entity_type, taskCode:row.task_code, unitName:row.snapshot_json?.unitName || row.unit_name, systemName:row.snapshot_json?.systemName || row.system_name, action:row.action, changes:row.changes_json }), fields:activityFields(row.changes_json), action: row.action, changes: row.changes_json, snapshot: row.snapshot_json, createdAt: row.created_at, actorName: row.actor_name })) });
     } catch (error) { next(error); }
   });
 
@@ -317,11 +328,15 @@ export function createResourcesRouter({ pool }) {
       const schemaVersion = positiveVersion(req.body?.schemaVersion);
       if (Number(schemaRows[0].version) !== schemaVersion) throw new AppError(409, 'STALE_SCHEMA_VERSION', 'Cấu trúc cột đã được người khác thay đổi. Hãy tải lại bảng.');
       const previous = schemaRows[0].columns_json || [];
+      if (isDeepStrictEqual(previous, columns)) {
+        await connection.commit();
+        return res.json({ data: { id, documentId, columns, version, schemaVersion } });
+      }
       const newNumeric = (numericColumns || []).filter(name => !previous.includes(name));
       const numeric = [...new Set([...(schemaRows[0].numeric_columns || []), ...newNumeric])].filter(name => columns.includes(name));
       await connection.execute('UPDATE resource_appendix_schemas SET columns_json = ?, numeric_columns = ?, version = version + 1, updated_by = ? WHERE document_id = ? AND version = ?', [JSON.stringify(columns), JSON.stringify(numeric), req.auth.userId, documentId, schemaVersion]);
       await connection.execute('UPDATE resources SET version = version + 1 WHERE id = ? AND version = ?', [id, version]);
-      await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: 'appendix_schema_updated', changes: ['appendixColumns', documentId], snapshot: columns });
+      await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: 'appendix_schema_updated', changes: [...new Set(['appendixColumns', ...previous.filter(c => !columns.includes(c)), ...columns.filter(c => !previous.includes(c))])], snapshot: columns });
       await enqueueResourceEvent(connection, { id, version: version + 1, eventType: 'resource.updated', req, actorId: req.auth.userId });
       await connection.commit();
       res.json({ data: { id, documentId, columns, version: version + 1, schemaVersion: schemaVersion + 1 } });
@@ -383,10 +398,25 @@ export function createResourcesRouter({ pool }) {
       const currentIds = new Set(rowIds.values());
       const legacy = asArray(previous?.rows_json).filter(row => !row.rowId || !currentIds.has(row.rowId));
       const rows = [...legacy, ...linked];
+      const oldRows = new Map(asArray(previous?.rows_json).filter(row => !legacy.includes(row)).map(row => [row.sourceKey, row]));
+      const newRows = new Map(linked.map(row => [row.sourceKey, row]));
+      const changed = new Set();
+      for (const key of new Set([...oldRows.keys(), ...newRows.keys()])) {
+        for (const section of ['actual', 'remaining']) {
+          const before = oldRows.get(key)?.[section] || {}, after = newRows.get(key)?.[section] || {};
+          for (const column of new Set([...Object.keys(before), ...Object.keys(after)])) {
+            if (before[column] !== after[column]) changed.add(column);
+          }
+        }
+      }
+      if (!changed.size) {
+        await connection.rollback();
+        return res.json({ data: { id, documentId, version: input.version, rows: asArray(previous?.rows_json) } });
+      }
       await connection.execute('INSERT INTO resource_actual_allocations (resource_id, document_id, rows_json) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE rows_json = ?', [id, documentId, JSON.stringify(rows), JSON.stringify(rows)]);
       const version = input.version + 1;
       await connection.execute('UPDATE resources SET version = ? WHERE id = ?', [version, id]);
-      await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: 'actual_allocation_updated', changes: ['actualAllocation', documentId], snapshot: { documentId, rows: linked } });
+      await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: 'actual_allocation_updated', changes: changed.size ? [...changed] : ['actualAllocation'], snapshot: { documentId, rows: linked } });
       await enqueueResourceEvent(connection, { id, version, eventType: 'resource.updated', req, actorId: req.auth.userId });
       await connection.commit();
       res.json({ data: { id, documentId, version, rows: linked } });
@@ -407,6 +437,7 @@ export function createResourcesRouter({ pool }) {
       const current = await lockResource(connection, id);
       if (Number(current.version) !== version) throw new AppError(409, 'STALE_VERSION', 'Tài nguyên đã thay đổi. Hãy tải lại trước khi lưu.');
       await assertResourceEditable(connection, req.auth, id, current.created_by);
+      const [before] = await hydrateResources(connection, [current]);
       const nextIdentity = identityKey(input);
       const [dupes] = await connection.execute('SELECT id FROM resources WHERE identity_key = ? AND id <> ? AND archived_at IS NULL', [nextIdentity, id]);
       if (dupes[0]) throw new AppError(409, 'RESOURCE_IDENTITY_EXISTS', 'Đơn vị, cơ quan quản lý và hệ thống này đã có trong danh mục tài nguyên.');
@@ -431,7 +462,13 @@ export function createResourcesRouter({ pool }) {
         fileIds: [...new Set([...taskInput.fileIds, ...input.fileIds])], resource: { resourceId: id }
       }, req.auth, req.id);
       await syncSharedTaskData(connection, id, input, req.auth.userId, req.id);
+      const [after] = await hydrateResources(connection, [current]);
       const changes = diffSnapshot(current, input);
+      changes.push(...relationChanges(before, after));
+      if (!changes.length && !taskInput && !input.quickAssetDocument) {
+        await connection.rollback();
+        return res.json({ data: { id, changes, version, taskId: null, assetDocumentIds: input.assetDocumentIds } });
+      }
       await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: 'updated', changes, snapshot: resourceSnapshot(input) });
       const versionNext = version + 1;
       await enqueueResourceEvent(connection, { id, version: versionNext, eventType: 'resource.updated', req, actorId: req.auth.userId });
@@ -454,9 +491,26 @@ export function createResourcesRouter({ pool }) {
       if (!docs[0]) throw new AppError(422, 'VALIDATION_ERROR', 'Phụ lục chỉ được gắn với Công văn đăng ký đang hoạt động.');
       const [linked] = await connection.execute(`SELECT id FROM resource_document_links WHERE resource_id = ? AND document_id = ? AND link_type = 'registration' AND ended_at IS NULL`, [id, documentId]);
       if (!linked[0]) throw new AppError(422, 'VALIDATION_ERROR', 'Công văn này chưa được liên kết với tài nguyên.');
+      const [[before]] = await connection.execute('SELECT shared_rows, private_rows, shared_hardware_row_count FROM resource_appendices WHERE resource_id = ? AND document_id = ?', [id, documentId]);
       await saveAppendix(connection, id, documentId, input);
+      const [[after]] = await connection.execute('SELECT shared_rows, private_rows, shared_hardware_row_count FROM resource_appendices WHERE resource_id = ? AND document_id = ?', [id, documentId]);
+      if (isDeepStrictEqual(before, after)) {
+        await connection.rollback();
+        return res.json({ data: { id, documentId, version } });
+      }
+      const fields = new Set();
+      for (const section of ['shared_rows', 'private_rows']) {
+        const previous = before?.[section] || [], current = after[section] || [];
+        if (previous.length !== current.length) fields.add('appendixRows');
+        current.forEach((row, index) => {
+          const old = previous[index] || {};
+          for (const key of new Set([...Object.keys(row), ...Object.keys(old)])) {
+            if (!isDeepStrictEqual(row[key], old[key])) fields.add(key);
+          }
+        });
+      }
       await connection.execute('UPDATE resources SET version = version + 1 WHERE id = ? AND version = ?', [id, version]);
-      await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: 'appendix_updated', changes: ['appendices', documentId], snapshot: input });
+      await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: 'appendix_updated', changes: fields.size ? [...fields] : ['appendixRows'], snapshot: input });
       await enqueueResourceEvent(connection, { id, version: version + 1, eventType: 'resource.updated', req, actorId: req.auth.userId });
       await connection.commit();
       res.json({ data: { id, documentId, version: version + 1 } });
@@ -647,18 +701,18 @@ async function replaceResourceTasks(connection, resourceId, nextIds, actorId, au
   for (const taskId of next) if (!current.has(taskId)) await linkExistingTask(connection, resourceId, taskId, actorId, auth);
 }
 async function syncSharedTaskData(connection, resourceId, input, actorId, requestId) {
-  const [rows] = await connection.execute(`SELECT t.id, t.version FROM task_resource_links l JOIN tasks t ON t.id = l.task_id WHERE l.resource_id = ? AND l.ended_at IS NULL AND t.archived_at IS NULL FOR UPDATE`, [resourceId]);
+  const [rows] = await connection.execute(`SELECT t.id, t.version, t.custom_fields FROM task_resource_links l JOIN tasks t ON t.id = l.task_id WHERE l.resource_id = ? AND l.ended_at IS NULL AND t.archived_at IS NULL FOR UPDATE`, [resourceId]);
   for (const task of rows) {
-    await connection.execute('UPDATE tasks SET custom_fields = ?, version = version + 1, updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?', [JSON.stringify(input.customFields), task.id]);
     const [existingFiles] = await connection.execute('SELECT file_id FROM task_file_links WHERE task_id = ? AND ended_at IS NULL', [task.id]);
+    const changes = [];
+    if (!isDeepStrictEqual(task.custom_fields || [], input.customFields)) changes.push('customFields');
+    if (existingFiles.length !== input.fileIds.length || existingFiles.some(file => !input.fileIds.includes(file.file_id))) changes.push('fileIds');
+    if (!changes.length) continue;
+    await connection.execute('UPDATE tasks SET custom_fields = ?, version = version + 1, updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?', [JSON.stringify(input.customFields), task.id]);
     await replaceTaskFiles(connection, task.id, existingFiles.map(row => row.file_id), input.fileIds, actorId);
-    await recordRevision(connection, { entityType: 'task', entityId: task.id, actorId, action: 'resource_shared_data_updated', changes: ['customFields', 'fileIds'], snapshot: { customFields: input.customFields, fileIds: input.fileIds } });
-    await enqueueOutbox(connection, { eventType: 'task.updated', aggregateType: 'task', aggregateId: task.id, version: Number(task.version) + 1, payload: { id: task.id }, requestId, recipients: await taskRecipients(connection, task.id, actorId) });
+    await recordRevision(connection, { entityType: 'task', entityId: task.id, actorId, action: 'resource_shared_data_updated', changes, snapshot: { customFields: input.customFields, fileIds: input.fileIds } });
+    await enqueueOutbox(connection, { eventType: 'task.updated', aggregateType: 'task', aggregateId: task.id, version: Number(task.version) + 1, payload: { id: task.id }, requestId, recipients: await taskAudience(connection, task.id, actorId) });
   }
-}
-async function taskRecipients(connection, taskId, actorId) {
-  const [rows] = await connection.execute(`SELECT DISTINCT u.id FROM app_users u WHERE u.status = 'active' AND u.archived_at IS NULL AND (u.role = 'admin' OR u.id = ? OR EXISTS (SELECT 1 FROM task_assignees a WHERE a.task_id = ? AND a.user_id = u.id AND a.ended_at IS NULL))`, [actorId, taskId]);
-  return rows.map(row => row.id);
 }
 async function assertTaskCreationAllowed(connection, auth, taskId) {
   if (auth.role === 'admin') return;
@@ -699,7 +753,7 @@ function archiveResource(pool, archived) {
       await assertResourceEditable(connection, req.auth, id, current.created_by);
       if (!archived && req.auth.role !== 'admin') throw new AppError(403, 'FORBIDDEN', 'Chỉ admin được khôi phục tài nguyên.');
       await connection.execute(archived ? `UPDATE resources SET archived_at = CURRENT_TIMESTAMP(3), version = version + 1 WHERE id = ?` : `UPDATE resources SET archived_at = NULL, version = version + 1 WHERE id = ?`, [id]);
-      await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: archived ? 'archived' : 'restored' });
+      await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: archived ? 'archived' : 'restored', snapshot: resourceSnapshot((await hydrateResources(connection, [current]))[0]), deletionAudience: archived ? await resourceAudience(connection) : null });
       await enqueueResourceEvent(connection, { id, version: Number(current.version) + 1, eventType: archived ? 'resource.archived' : 'resource.restored', req, actorId: req.auth.userId });
       await connection.commit(); res.json({ data: { id, archived } });
     } catch (error) { await connection.rollback(); next(error); }
@@ -710,8 +764,12 @@ function archiveResource(pool, archived) {
 async function enqueueResourceEvent(connection, { id, version, eventType, req, actorId }) {
   // Resource reads are available to every active role, so every such client
   // must receive changes to keep its visible resource list consistent.
+  await enqueueOutbox(connection, { eventType, aggregateType: 'resource', aggregateId: id, version, payload: { id }, requestId: req.id, recipients: await resourceAudience(connection) });
+}
+
+async function resourceAudience(connection) {
   const [rows] = await connection.execute(`SELECT id FROM app_users WHERE status = 'active' AND archived_at IS NULL`);
-  await enqueueOutbox(connection, { eventType, aggregateType: 'resource', aggregateId: id, version, payload: { id }, requestId: req.id, recipients: rows.map(row => row.id) });
+  return rows.map(row => row.id);
 }
 
 function uniqueDocs(records) {
@@ -726,7 +784,16 @@ function uniqueDocs(records) {
 function defaultExcelColumns(number) { return defaultAppendixColumns(number); }
 function pickColumns(row, columns) { return Object.fromEntries(columns.map(column => [column, row[column] ?? ''])); }
 function cleanCell(value) { if (value == null || value === '—') return ''; if (typeof value === 'object') return JSON.stringify(value); return String(value).replace(/<[^>]*>/g, '').trim(); }
-function diffSnapshot(current, next) { const before = { unitName: current.unit_name, managingAgency: current.managing_agency, systemName: current.system_name, levelName: current.level_name, directColumns: current.direct_columns, directRows: current.direct_rows, customFields: current.custom_fields }; return Object.keys(next).filter(key => !['registeredDocumentIds', 'assetDocumentIds', 'appendices', 'fileIds', 'taskIds', 'quickAssetDocument'].includes(key) && JSON.stringify(before[key]) !== JSON.stringify(next[key])); }
+function relationChanges(before, after) {
+  const changes = [];
+  for (const [field, key] of [['registeredDocumentIds','registeredDocuments'], ['assetDocumentIds','assetDocuments'], ['taskIds','tasks'], ['fileIds','files']]) {
+    if (!isDeepStrictEqual(before[key].map(item => item.id).sort(), after[key].map(item => item.id).sort())) changes.push(field);
+  }
+  const rowsOnly = apps => Object.fromEntries(Object.entries(apps).map(([key, app]) => [key, [app.columns, app.sharedRows, app.privateRows, app.sharedHardwareRowCount]]));
+  if (!isDeepStrictEqual(rowsOnly(before.appendices), rowsOnly(after.appendices))) changes.push('appendices');
+  return changes;
+}
+function diffSnapshot(current, next) { const before = { unitName: current.unit_name, managingAgency: current.managing_agency, systemName: current.system_name, levelName: current.level_name, directColumns: current.direct_columns, directRows: current.direct_rows, customFields: current.custom_fields }; return Object.keys(before).filter(key => !isDeepStrictEqual(before[key] ?? null, next[key] ?? null)); }
 function parse(schema, value) { const result = schema.safeParse(value); if (!result.success) throw new AppError(422, 'VALIDATION_ERROR', 'Dữ liệu gửi lên chưa hợp lệ.', 'Backend', result.error.issues.map(issue => ({ field: issue.path.join('.'), code: issue.code, message: issue.message }))); return result.data; }
 function validationError(error) { return error instanceof z.ZodError ? new AppError(422, 'VALIDATION_ERROR', 'Dữ liệu gửi lên chưa hợp lệ.', 'Backend', error.issues) : error; }
 function mapConflict(error) { return error.code === 'ER_DUP_ENTRY' ? new AppError(409, 'CONFLICT', 'Tài nguyên hoặc liên kết bị trùng.') : null; }

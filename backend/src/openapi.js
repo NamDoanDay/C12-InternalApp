@@ -49,7 +49,7 @@ export const openapi = {
     '/resources/{id}/actual-allocations/{documentId}': { patch: { tags: ['Resources'], summary: 'Lưu các hàng cấp phát thực tế độc lập với phụ lục đăng ký', parameters: [pathId, { name: 'documentId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: { 200: { description: 'Các hàng và phiên bản đã lưu' }, 409: { $ref: '#/components/responses/Error' } } } },
     '/knowledge': { get: { tags: ['Knowledge'], summary: 'Tìm và lọc kiến thức tổ', parameters: [queryParam('q', 'Tiêu đề/số/trích yếu'), queryParam('issuingLevel', 'Cấp ban hành'), queryParam('issuingAgency', 'Cơ quan ban hành'), queryParam('documentType', 'Loại văn bản')], responses: { 200: { description: 'Knowledge list' } } }, post: { tags: ['Knowledge'], summary: 'Tạo kiến thức (admin)', responses: { 201: { description: 'Kiến thức mới' } } } },
     '/knowledge/{id}': { get: { tags: ['Knowledge'], summary: 'Chi tiết kiến thức', parameters: [pathId], responses: { 200: { description: 'Knowledge' } } }, patch: { tags: ['Knowledge'], summary: 'Cập nhật kiến thức (admin)', parameters: [pathId], responses: { 200: { description: 'Đã cập nhật' }, 409: { $ref: '#/components/responses/Error' } } } },
-    '/files': { post: { tags: ['Files'], summary: 'Tải binary application/octet-stream (tối đa 2 MiB); x-file-name và x-file-media-type', requestBody: { required: true, content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } }, responses: { 201: { description: 'Metadata file' }, 413: { $ref: '#/components/responses/Error' }, 415: { $ref: '#/components/responses/Error' } } } },
+    '/files': { post: { tags: ['Files'], summary: 'Tải binary application/octet-stream (tối đa 60 MB); x-file-name và x-file-media-type', requestBody: { required: true, content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } }, responses: { 201: { description: 'Metadata file' }, 413: { $ref: '#/components/responses/Error' }, 415: { $ref: '#/components/responses/Error' } } } },
     '/files/{id}/content': { get: { tags: ['Files'], summary: 'Tải file sau khi xác thực quyền liên kết', parameters: [pathId], responses: { 200: { description: 'Binary file' }, 404: { $ref: '#/components/responses/Error' } } } },
     '/notifications': { get: { tags: ['Notifications'], summary: 'Danh sách thông báo của user hiện tại', parameters: [queryParam('unread', 'Chỉ lấy chưa đọc'), queryParam('limit', 'Số dòng'), queryParam('offset', 'Vị trí bắt đầu')], responses: { 200: { description: 'Danh sách, phân trang và unreadCount' } } } },
     '/notifications/read': { post: { tags: ['Notifications'], summary: 'Đánh dấu thông báo của user hiện tại đã đọc', requestBody: jsonBody({ type: 'object', properties: { notificationIds: { type: 'array', maxItems: 100, items: { type: 'string', format: 'uuid' } }, all: { type: 'boolean' } } }), responses: { 200: { description: 'Số thông báo đã cập nhật' }, 422: { $ref: '#/components/responses/Error' } } } }
@@ -228,6 +228,7 @@ for (const [name, data] of Object.entries({
 }
 
 const responseNames = {
+  'GET /activity':'ActivityList','GET /activity/{id}':'ActivityDetail',
   'GET /shared-links': 'SharedLinkList',
   'POST /shared-links': 'SharedLinkResponse',
   'PATCH /shared-links/{id}': 'SharedLinkResponse',
@@ -244,6 +245,13 @@ const responseNames = {
   'POST /files':'FileUploadResponse','POST /files/{id}/archive':'FileMutationResponse','POST /files/{id}/restore':'FileMutationResponse','GET /notifications':'NotificationListResponse','POST /notifications/read':'NotificationReadResponse'
 };
 
+openapi.paths['/activity'] = { get: { tags: ['Activity'], summary: 'Lịch sử theo phạm vi được xem', responses: { 200: successResponse('Các mốc mới nhất trước') } } };
+openapi.paths['/activity/{id}'] = { get: { tags: ['Activity'], summary: 'Xem chi tiết mốc', parameters: [pathId], responses: { 200: successResponse('Chi tiết lịch sử') } } };
+const activityProperties = { id: uuidSchema, entityType: {type:'string',enum:['task','resource']}, entityId:uuidSchema,
+  title:str(), createdAt:str('date-time'), actorName:str(), deleted:{type:'boolean'} };
+schemas.ActivityItem = obj(activityProperties, Object.keys(activityProperties));
+envelope('ActivityList', obj({items:arr(ref('ActivityItem')), nextCursor:{type:'string',nullable:true}},['items','nextCursor']));
+envelope('ActivityDetail', obj({...activityProperties, snapshot:ref('JsonValue'), changes:arr(str())}, [...Object.keys(activityProperties),'snapshot','changes']));
 const allocationCells = { type: 'object', additionalProperties: { oneOf: [{ type: 'number', minimum: 0 }, str()] } };
 schemas.ActualAllocationRow = obj({ original: allocationCells, actual: allocationCells, remaining: allocationCells }, ['original', 'actual', 'remaining']);
 const sourceAllocationRow = obj({ sourceKey: { type: 'string', pattern: '^(shared|private):[0-9]+$' }, rowId: uuidSchema, actual: allocationCells, remaining: allocationCells }, ['sourceKey', 'actual', 'remaining']);
@@ -326,6 +334,7 @@ openapi.paths['/resources/{id}'].patch.requestBody = jsonBody(ref('ResourcePatch
 const parameter = (name, description, schema) => ({ name, in: 'query', description, required: false, schema });
 const pagingParams = [parameter('limit', 'Số bản ghi tối đa trả về.', { type: 'integer', minimum: 1, maximum: 200, default: 50 }), parameter('offset', 'Vị trí bắt đầu, tính từ 0.', { type: 'integer', minimum: 0, default: 0 })];
 const queryDefinitions = {
+  '/activity': [parameter('date','Ngày Việt Nam, bỏ trống cho tất cả ngày.',str('date')),parameter('q','Tên người, mã, tiêu đề hoặc trường thay đổi.',{type:'string',maxLength:180}),parameter('cursor','Con trỏ từ trang trước.',str()),parameter('limit','Số mốc mỗi trang.',{type:'integer',minimum:1,maximum:100,default:30})],
   '/shared-links': [parameter('q', 'Tìm theo tiêu đề, URL hoặc mô tả.', { type: 'string', maxLength: 180 }), ...pagingParams],
   '/organization/people': [parameter('q', 'Tìm theo tên, email hoặc thông tin nhân sự.', { type: 'string', maxLength: 180 })],
   '/documents': [parameter('q', 'Tìm số, trích yếu hoặc cơ quan ban hành.', { type: 'string', maxLength: 180 }), parameter('type', 'Lọc theo loại văn bản.', ref('DocumentType')), ...pagingParams],

@@ -1,7 +1,9 @@
-import express from 'express';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { pipeline } from 'node:stream/promises';
+import { basename, join } from 'node:path';
 import { Router } from 'express';
 import { z } from 'zod';
 import { AppError } from '../../http/errors.js';
@@ -9,46 +11,88 @@ import { enqueueOutbox, recordRevision } from '../../db/write-helpers.js';
 import { requireAdmin } from '../../middleware/auth.js';
 import { taskScopeSql } from '../tasks/domain.js';
 
-const MAX_BYTES = 2 * 1024 * 1024;
+import { createFileStorage } from './storage.js';
+
+const MAX_BYTES = 60_000_000;
+const tooLarge = () => new AppError(413, 'FILE_TOO_LARGE', 'Mỗi tệp tối đa 60 MB.');
 const SAFE_MEDIA = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'text/plain', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
 
 export function createFilesRouter({ pool, config }) {
   const router = Router();
-  router.post('/', express.raw({ type: 'application/octet-stream', limit: MAX_BYTES }), async (req, res, next) => {
-    let diskPath;
-    const connection = await pool.getConnection();
+  const storage = createFileStorage(config);
+  router.post('/', async (req, res, next) => {
+    const id = randomUUID(), storageKey = `${id}.bin`;
+    let directory, connection, storing = false, commitAttempted = false;
+    const deadline = AbortSignal.timeout(300_000);
+    const disconnected = new AbortController();
+    const abort = AbortSignal.any([deadline, disconnected.signal]);
+    const onClose = () => { if (!res.writableFinished) disconnected.abort(); };
+    const onTimeout = () => { if (!req.complete) req.destroy(); };
+    res.once('close', onClose);
+    deadline.addEventListener('abort', onTimeout, { once: true });
     try {
-      if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new AppError(422, 'EMPTY_FILE', 'Tệp tải lên đang trống.');
+      if (!req.is('application/octet-stream')) throw new AppError(415, 'UNSUPPORTED_FILE_TYPE', 'Yêu cầu tải tệp dạng binary.');
+      if (Number(req.get('content-length')) > MAX_BYTES) throw tooLarge();
       const originalName = safeFileName(req.get('x-file-name'));
-      const mediaType = String(req.get('x-file-media-type') || req.get('content-type') || 'application/octet-stream').split(';')[0].toLowerCase();
-      if (req.body.length > MAX_BYTES) throw new AppError(413, 'FILE_TOO_LARGE', 'Mỗi tệp tối đa 2 MiB.');
+      const mediaType = String(req.get('x-file-media-type') || '').split(';')[0].toLowerCase();
       if (!SAFE_MEDIA.has(mediaType)) throw new AppError(415, 'UNSUPPORTED_FILE_TYPE', 'Định dạng tệp này chưa được hỗ trợ.');
-      const id = randomUUID(), storageKey = `${id}.bin`, root = resolve(config.FILE_STORAGE_DIR);
-      await mkdir(root, { recursive: true }); diskPath = join(root, storageKey);
-      await writeFile(diskPath, req.body, { flag: 'wx', mode: 0o600 });
+      directory = await mkdtemp(join(tmpdir(), 'c12-upload-'));
+      const stagedPath = join(directory, 'content');
+      const hash = createHash('sha256');
+      let size = 0;
+      await pipeline(async function* () {
+        for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+          size += chunk.length;
+          if (size > MAX_BYTES) throw tooLarge();
+          hash.update(chunk);
+          yield chunk;
+        }
+      }, createWriteStream(stagedPath, { flags: 'wx', mode: 0o600 }), { signal: abort });
+      if (!size) throw new AppError(422, 'EMPTY_FILE', 'Tệp tải lên đang trống.');
+      const sha256 = hash.digest('hex');
+      storing = true;
+      await storage.put(storageKey, stagedPath, mediaType, abort);
+      if (res.destroyed) throw new Error('Upload connection closed');
+      connection = await pool.getConnection();
       await connection.beginTransaction();
-      await connection.execute(`INSERT INTO stored_files (id, storage_key, original_name, media_type, byte_size, sha256, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [id, storageKey, originalName, mediaType, req.body.length, createHash('sha256').update(req.body).digest('hex'), req.auth.userId]);
-      await recordRevision(connection, { entityType: 'file', entityId: id, actorId: req.auth.userId, action: 'uploaded', changes: ['originalName', 'mediaType', 'byteSize'], snapshot: { originalName, mediaType, byteSize: req.body.length } });
+      await connection.execute(`INSERT INTO stored_files (id, storage_key, storage_provider, original_name, media_type, byte_size, sha256, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, storageKey, storage.provider, originalName, mediaType, size, sha256, req.auth.userId]);
+      await recordRevision(connection, { entityType: 'file', entityId: id, actorId: req.auth.userId, action: 'uploaded', changes: ['originalName', 'mediaType', 'byteSize'], snapshot: { originalName, mediaType, byteSize: size } });
       const recipients = await fileEventRecipients(connection, id, req.auth.userId);
       await enqueueOutbox(connection, { eventType: 'file.uploaded', aggregateType: 'file', aggregateId: id, payload: { id }, requestId: req.id, recipients });
+      commitAttempted = true;
       await connection.commit();
-      res.status(201).json({ data: { id, name: originalName, mediaType, size: req.body.length, sha256: createHash('sha256').update(req.body).digest('hex') } });
+      res.status(201).json({ data: { id, name: originalName, mediaType, size, sha256 } });
     } catch (error) {
-      await connection.rollback(); if (diskPath) await rm(diskPath, { force: true }).catch(() => {});
-      next(error.type === 'entity.too.large' ? new AppError(413, 'FILE_TOO_LARGE', 'Mỗi tệp tối đa 2 MiB.') : error);
-    } finally { connection.release(); }
+      if (connection) { await connection.rollback().catch(() => {}); connection.release(); connection = undefined; }
+      if (storing) {
+        try {
+          const committed = commitAttempted && (await pool.execute('SELECT id FROM stored_files WHERE id = ?', [id]))[0].length;
+          if (!committed) await storage.remove(storageKey);
+        } catch { console.error(JSON.stringify({ code: 'FILE_STORAGE_RECONCILIATION_REQUIRED', storageKey, provider: storage.provider })); }
+      }
+      if (!res.destroyed) {
+        if (!req.complete) { res.setHeader('Connection', 'close'); req.resume(); }
+        next(deadline.aborted || error.name === 'AbortError' ? new AppError(408, 'UPLOAD_TIMEOUT', 'Tải tệp quá thời gian cho phép.') : error);
+      }
+    } finally {
+      res.off('close', onClose);
+      deadline.removeEventListener('abort', onTimeout);
+      connection?.release();
+      if (directory) await rm(directory, { recursive: true, force: true }).catch(() => {});
+    }
   });
 
   router.get('/:id/content', async (req, res, next) => {
     try {
       const id = uuid(req.params.id), file = await authorizedFile(pool, req.auth, id);
-      const path = join(resolve(config.FILE_STORAGE_DIR), basename(file.storage_key));
-      const content = await readFile(path);
-      res.setHeader('content-type', file.media_type); res.setHeader('content-length', String(content.length));
+      const content = await storage.open(file.storage_provider, file.storage_key);
+      res.setHeader('content-type', file.media_type);
+      res.setHeader('content-length', String(file.byte_size));
       res.setHeader('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.original_name)}`);
-      res.setHeader('x-content-type-options', 'nosniff'); res.send(content);
-    } catch (error) { next(error.code === 'ENOENT' ? new AppError(404, 'FILE_MISSING', 'Không tìm thấy nội dung tệp trên bộ lưu trữ.') : error); }
+      res.setHeader('x-content-type-options', 'nosniff');
+      await pipeline(content, res);
+    } catch (error) { if (!res.destroyed) next(error); }
   });
   router.post('/:id/archive', archiveFile(pool, false));
   router.post('/:id/restore', requireAdmin, archiveFile(pool, true));

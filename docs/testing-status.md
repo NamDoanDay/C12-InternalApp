@@ -75,6 +75,8 @@ Lệnh `npm run test:e2e:qa` chạy `tests/e2e/application.spec.js` trên stack 
 
 ### Vận hành Docker và Nginx
 
+Hai file `backend/scripts/qa-backup-restore.mjs` và `backend/scripts/qa-lifecycle.mjs` đã được xóa sau khi toàn bộ các ca liên quan (`OPS-01`, `OPS-02`, `REL-DB-01`, `REL-DB-02`, `REL-API-01`, `REL-API-02`, `SESSION-120-01`, `REL-OPS-01`, `REL-XLSX-01`) đều PASS và có bằng chứng bên dưới.
+
 | Mã ca | Chức năng và điều kiện kiểm tra | Trạng thái | Bằng chứng |
 |---|---|---|---|
 | OPS-01 | Nâng migration 001–005 lên 006, restart/recreate giữ DB và tệp, Socket.IO kết nối lại qua Nginx | PASS | `npm run test:e2e:lifecycle`, `c12-e2e-2c6d9203e1d1` |
@@ -112,7 +114,69 @@ Lệnh `npm run test:e2e:qa` chạy `tests/e2e/application.spec.js` trên stack 
 | REL-XLSX-01 | Xuất XLSX theo từ khóa và công văn, giữ số theo công văn và loại số cấp phát thực tế khỏi kết quả | PASS | `npm run test:e2e:lifecycle`, `c12-e2e-e2a5798f9d24` exit 0. ExcelJS mở workbook và đối chiếu tên hệ thống, 100 nguồn, không có 110 thực tế hoặc dòng ngoài bộ lọc. |
 | UI-13, UI-14, REL-UI-02 | Điều hướng, chuyển tab tài nguyên và kiểm tràn ngang ở LIGHT/DARK, 1280/768/390 px | PASS | `npm run test:e2e:qa`, project `c12-e2e-2a087fffba4e`, toàn suite 1/1. Các lượt trước FAIL tại sidebar bị ẩn hoặc che nội dung (`c12-e2e-074d8fbdd7ed`, `c12-e2e-103215dcbea3`). |
 
+### Calendar Phase 2 · 02/12/2026
+
+Lệnh `npm run test:e2e:mysql-integration`, file `backend/src/modules/tasks/calendar.integration.test.js`, MySQL 8.4 QA riêng. Lượt 5da3a342a8 đạt 5/5 ca nghiệp vụ.
+
+| Ca | Phạm vi đã kiểm chứng | Kết quả |
+|---|---|---|
+| CAL-WRITE | Tạo resource kèm task có hai revision. Đổi tên task, lưu lại cùng giá trị rồi gửi lại version cũ chỉ có một revision cập nhật và một outbox tương ứng. | PASS |
+| CAL-ROLLBACK | Chủ động làm ghi outbox thất bại sau khi ghi revision. Kiểm lại tên task, version và số revision từ MySQL. | PASS |
+| CAL-RELAY | Hai lượt relay trên outbox đã commit, phòng admin nhận một lần gọi emit cho cập nhật task với eventId. | PASS |
+| CAL-HISTORY | Thêm cột riêng, đọc tiêu đề timeline, archive task và kiểm tra snapshot cùng quyền tại thời điểm xóa. | PASS |
+| CAL-RESOURCE | Liên kết hai loại văn bản và tệp, sửa schema, hàng phụ lục, vGPU thực tế, lưu lặp và archive tài nguyên. | PASS |
+
+Lịch sử chạy: 8dca4c7ae0 FAIL khi ghi outbox sai số tham số. 6407ae6804 FAIL ở setup trigger bằng prepared statement. b63352e5aa PASS bốn ca đầu sau sửa. Kiểm thử trình duyệt và Socket.IO hai phiên thuộc Phase 5.
+
+### CAL-READ · PASS · 02/12/2026
+
+Lượt a1903faa4a, `npm run test:e2e:mysql-integration` trên MySQL 8.4 QA, file `calendar.integration.test.js`. Hai mốc cùng timestamp đi qua hai trang đúng thứ tự ID. Mốc trước nửa đêm thuộc ngày trước. Tìm kiếm tiếng Việt không dấu khớp tiêu đề task. User ngoài phạm vi thấy danh sách rỗng và chi tiết 404. Admin đọc snapshot lúc xóa. Ngày hoặc cursor sai trả 422, thiếu xác thực trả 401. Cả 6 ca nghiệp vụ trong suite đều PASS.
+
+### CAL-UI-04 · PASS · 02/12/2026
+
+Node kiểm tra cú pháp workspace, dialogs, drawers và rework-v7. Mô phỏng API trong Node VM xác nhận ngày có định dạng ISO, nhận ngày nhuận, render phản hồi mới nhất và bỏ kết quả về muộn của truy vấn trước. Rà soát mã phục hồi focus và scroll khi quay lại Activity. Phạm vi kiểm chứng là logic frontend và cú pháp.
+
+### CAL-UI-E2E · PASS · 02/12/2026
+
+`npm run test:e2e:qa`, stack cô lập 50a78446ba83, 1/1 Playwright PASS. Hai tab cùng phiên xác nhận chọn hôm nay, đổi tháng, tìm theo tên hệ thống, nhận cập nhật Socket.IO, mở dữ liệu hiện tại, mở snapshot đã xóa và quay lại với từ khóa đã nhập. Các bước hồi quy trong cùng suite kiểm tra viewport LIGHT/DARK, sửa bảng và giữ draft khi cập nhật đồng thời.
+
+### CAL-READ regression · PASS · 02/12/2026
+
+`npm run test:e2e:mysql-integration`, MySQL QA d2a5e5aee5, 6/6 ca nghiệp vụ PASS, gồm ranh giới nửa đêm, cursor tại timestamp trùng, quyền xem, snapshot, rollback và outbox.
+
+### MINIO-P1 · PASS · 03/12/2026
+
+AIStor Free Tier trên Ubuntu WSL2, bucket riêng chưa chứa dữ liệu ứng dụng. Backend Docker gọi readiness cổng 19000 được HTTP 200. Tài khoản bucket ghi/đọc/xóa object mẫu và không gọi được admin API. GET ẩn danh trả 403. Đọc lại đúng nội dung sau restart. Console đóng khi kiểm tra từ Docker. MinIO enabled trong systemd và tác vụ giữ WSL chạy ở trạng thái Running khi kích hoạt thủ công. Chưa thử đăng xuất hoặc reboot Windows.
+
+### MINIO-P2 · PASS · 03/12/2026
+
+`npm run test:e2e:mysql-integration` trên MySQL QA 4f64d2acc7 (filesystem) và e885e264bd (bucket AIStor riêng). Cả hai lượt có 7 ca nghiệp vụ PASS. MINIO-P2 kiểm giới hạn 60.000.000 byte, từ chối vượt một byte với Content-Length và chunked, so SHA-256 sau tải về, 404 khi user ngoài quyền truy cập và đọc tệp filesystem cũ. Lượt 65e04fb779 FAIL do HTTP client cố gửi toàn bộ body trước khi đọc phản hồi từ chối. Phép thử hiện xác nhận phản hồi sớm bằng header và kiểm tra chunked riêng. Cấu hình proxy vượt qua nginx -t. Kiểm thử ngắt multipart, lỗi DB khi upload và vận hành qua proxy đầy đủ thuộc Phase 4.
+
+### MINIO-P3 · PASS · 03/12/2026
+
+Stack c12-internalapp. Dry-run, apply, apply lặp và verify sau recreate cùng đối chiếu 4 tệp, 454.532 byte và SHA-256. Volume có 4 bản gốc. Backend healthy, proxy HTTP 200 ở health và HTTP 401 ở upload thiếu phiên. Bản sao và manifest ở thư mục minio-cutover-20261203-003020 trên ổ D. Lượt apply đầu FAIL do Compose che endpoint từ env_file. Lượt kế tiếp FAIL do WSL chưa chạy. Cả hai dừng trước khi đổi provider hàng. Lượt cuối PASS sau khi sửa Compose và bật tác vụ WSL.
+
+### MINIO-P4 · PASS · 03/12/2026
+
+`npm run test:e2e:qa` với `QA_FILE_STORAGE_PROVIDER=minio`, stack QA a5efbf86023f, bucket và IAM QA riêng. Playwright gọi API qua Nginx. Xác minh đúng 60.000.000 byte, vượt một byte, tên tiếng Việt, SHA-256, session, archive/restore, liên kết, ngắt client, rollback MySQL và không có object thừa. Diễn tập tệp mới xuất hiện sau dry-run, lỗi nguồn, apply lặp, khôi phục SQL và object, restart backend QA, kiểm lại SHA và liên kết. MinIO restart đã kiểm tại MINIO-P1. Stack và bucket QA đã dọn.
+
+Lịch sử. 0e77586157ac FAIL ở bước nạp spec do import.meta trong môi trường Playwright CommonJS. 9677df7acf78 FAIL HTTP 503 khi WSL tự dừng. a5efbf86023f PASS sau khi giữ WSL chạy xuyên suốt QA.
+
+### Lưu kết quả Calendar và MinIO sau khi dọn file · 03/12/2026
+
+- Đã xóa `backend/src/modules/tasks/calendar.integration.test.js`. Các ca CAL-WRITE, CAL-ROLLBACK, CAL-RELAY, CAL-HISTORY, CAL-RESOURCE, CAL-READ và MINIO-P2 đã PASS theo các lượt ghi trên. Runner MySQL có thể báo chưa có file tích hợp đang hoạt động.
+- Đã xóa `tests/e2e/minio.spec.js` sau MINIO-P4 PASS trên stack a5efbf86023f. Đã gỡ nhánh chạy riêng khỏi runner QA.
+- Đã gỡ bước Calendar hai tab đã PASS trong `tests/e2e/application.spec.js`. File vẫn chứa các ca hồi quy chung. Các ca SKIP ở phần B được giữ để thiết kế kiểm thử tiếp.
+- Đã bỏ hai plan đã hoàn thành. Bằng chứng chạy và lịch sử lỗi nằm trong tài liệu này và bug-log.md. Nghiệp vụ và cách triển khai nằm trong SPEC, API_CONTRACT và DEPLOYMENT.
+
 ## B. Các chức năng, kịch bản chưa kiểm thử hoặc cần kiểm thử lại
+
+- MINIO-P4-HOST · SKIP. Chưa reboot Windows để kiểm trigger tự khởi động. Chưa ngắt riêng TCP backend–S3 giữa part multipart. Ca ngắt client–Nginx đã PASS.
+
+
+- CAL-UI-E2E trước Phase 5 có trạng thái SKIP. Lượt 50a78446ba83 đã PASS trong phạm vi ghi ở phần A.
+- CAL-UI-SCROLL · SKIP. Chưa có assertion trình duyệt riêng cho Tải thêm và khôi phục chính xác scrollTop của danh sách dài. Phân trang cursor đã PASS qua API.
+
 
 | Mã ca | Chức năng hoặc file | Trạng thái | Bằng chứng và bước kiểm tra tiếp |
 |---|---|---|---|
@@ -126,3 +190,6 @@ Lệnh `npm run test:e2e:qa` chạy `tests/e2e/application.spec.js` trên stack 
 | OPS-04 | TLS với chứng thư và domain triển khai | SKIP | Kiểm tra qua proxy ngoài khi có domain và chứng thư mục tiêu. |
 | ALLOC-04 | Sửa ô chữ ở bảng còn lại và xử lý xung đột khi hai người sửa cùng ô | SKIP | Mở cùng ô trong hai phiên có quyền sửa. Kiểm tra phiên thứ hai giữ ô nhập, nhận 409 và xem được giá trị mới nhất trước khi lưu lại. |
 | ALLOC-05 | Ma trận riêng của màn cấp phát trên LIGHT/DARK, desktop và thiết bị hẹp | SKIP | Kiểm tra luồng chọn đơn vị/công văn, cuộn khi có nhiều cột và độ tương phản của nhãn phần trăm. |
+
+### CAL-DB-01 · PASS · 02/12/2026
+MySQL 8.4 trong container QA dùng tmpfs. Áp dụng 011_calendar_activity.sql lên bảng entity_revisions theo schema 001 với một mốc updated cũ. Số mốc 1 → 1, tên actor và phạm vi xóa lịch sử đều NULL như dự kiến. Phạm vi là migration riêng lẻ.

@@ -54,3 +54,9 @@ Tài khoản hoạt động hoàn thành đổi mật khẩu được xem, mở 
 - Resource view hiện vẫn toàn bộ role; sửa Resource theo creator resource hoặc creator/assignee của ít nhất một task liên kết; API phải áp cùng điều kiện.
 - Socket.IO audience dùng cùng policy; client không tự join group/user room. Event không thay thế quyền API.
 - Các nguyên tắc này đã được triển khai một phần trong backend; không tuyên bố coverage toàn diện cho tới khi permission matrix theo endpoint và kiểm thử Phase 3–6 được hoàn tất.
+
+
+## Activity và nội dung tệp
+
+- Activity của bản ghi hiện hữu áp quyền xem task hoặc tài nguyên tương ứng. Bản ghi archive dùng phạm vi được lưu tại lần archive gần nhất. Admin vẫn xem được mốc cũ thiếu phạm vi. Trả 404 cho chi tiết Activity ngoài phạm vi.
+- Truy cập nội dung tệp đang hoạt động qua API. Admin, người tải lên và người có liên kết phù hợp được xem. Liên kết Task được kiểm theo phạm vi task, còn liên kết Tài nguyên, Văn bản và Kiến thức đang có hiệu lực dùng phạm vi xem toàn workspace hiện hành. Chủ tệp hoặc admin có thể archive. Chỉ admin khôi phục. Kho MinIO riêng tư và dùng tài khoản dịch vụ.

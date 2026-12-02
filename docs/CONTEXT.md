@@ -30,7 +30,7 @@ Các quyết định quan trọng nhất: ba loại task (xử lý văn bản, q
 - `localStorage` hiện giữ tùy chọn giao diện như theme/palette; không dùng workspace/session demo làm nguồn nghiệp vụ hiện hành. `frontend/js/data/demo-workspace.js` và các migration/seed local là hành vi legacy của prototype.
 - Backend có auth/JWT, CRUD nghiệp vụ một phần, MySQL, lịch sử, file, XLSX và outbox Socket.IO với lease/retry/DLQ/admin diagnostics. OpenAPI có DTO/query/policy/error metadata; test structural chưa so từng field với serializer/query runtime. Adapter atomicity, một số kiểm thử audience/draft realtime và E2E còn thiếu; xem checklist phase để biết ranh giới đã nghiệm thu.
 - Chưa có nghiệm thu tự động đầy đủ cho E2E, LIGHT/DARK responsive, lỗi mạng/DB, session expiry và vòng đời Compose/persistence. Xem phase checklist và bug log.
-- Tìm kiếm header hiện chỉ truy vấn task; các entity như resource/catalog/person/knowledge được tìm qua từng view. Activity và lịch ở Thống kê là fixture tháng 11/2026.
+- Tìm kiếm header hiện chỉ truy vấn task; các entity như resource/catalog/person/knowledge được tìm qua từng view. Calendar và Activity ở Thống kê lấy revision task và tài nguyên qua API theo quyền xem.
 - Các dữ liệu seed/demo và fixture phải được phân biệt với dữ liệu live.
 - Không giả định các thư viện CDN luôn sẵn có; luồng phụ thuộc thư viện cần báo lỗi có thể xử lý được.
 

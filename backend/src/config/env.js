@@ -14,6 +14,11 @@ const schema = z.object({
   COOKIE_SECURE: z.enum(['true', 'false']).default('false'),
   ADMIN_PASSWORD_FILE: z.string().min(1).default('../secrets/admin_password'),
   FILE_STORAGE_DIR: z.string().min(1).default('../storage/uploads'),
+  FILE_STORAGE_PROVIDER: z.enum(['filesystem', 'minio']).default('filesystem'),
+  MINIO_ENDPOINT: z.preprocess(value => value || undefined, z.string().url().optional()),
+  MINIO_BUCKET: z.string().min(3).default('c12-attachments'),
+  MINIO_ACCESS_KEY: z.string().optional(),
+  MINIO_SECRET_KEY: z.string().optional(),
   TRUST_PROXY: z.enum(['true', 'false']).default('false')
 });
 
@@ -25,6 +30,16 @@ export function readConfig(source = process.env) {
   }
   if (result.data.NODE_ENV === 'production' && result.data.JWT_SECRET.startsWith('development-only-')) {
     throw new Error('Invalid backend configuration: JWT_SECRET must be replaced in production');
+  }
+  const { FILE_STORAGE_PROVIDER, MINIO_ENDPOINT, MINIO_ACCESS_KEY, MINIO_SECRET_KEY } = result.data;
+  if ((FILE_STORAGE_PROVIDER === 'minio' || MINIO_ENDPOINT) && (!MINIO_ENDPOINT || !MINIO_ACCESS_KEY || !MINIO_SECRET_KEY)) {
+    throw new Error('Invalid backend configuration: MINIO_ENDPOINT, MINIO_ACCESS_KEY and MINIO_SECRET_KEY are required together');
+  }
+  if (MINIO_ENDPOINT) {
+    const endpoint = new URL(MINIO_ENDPOINT);
+    if (!['https:', 'http:'].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.pathname !== '/' || endpoint.search || endpoint.hash) {
+      throw new Error('Invalid backend configuration: MINIO_ENDPOINT must be an HTTP(S) origin');
+    }
   }
   return result.data;
 }

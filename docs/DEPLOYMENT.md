@@ -196,3 +196,42 @@ Invoke-WebRequest http://localhost:8080/health/nginx
 - **Lưu migration lỗi:** giữ volume nguyên trạng, lấy log đầy đủ cùng phiên bản migration; không tự drop schema hoặc xóa ledger.
 
 PowerShell QA rehearsal cho backup/restore và rollback sau kiểm tra giả lập đã chạy thành công trên volume biệt lập; restore production và rollback khi `cp` thất bại giữa chừng chưa được kiểm chứng. TLS chỉ được ghi thành hướng dẫn cấu hình cho proxy ngoài, chưa được kiểm chứng với chứng thư/domain triển khai thực tế.
+
+## Lưu trữ và chuyển dữ liệu sang MinIO
+
+Sau cutover, sao lưu object MinIO cùng dump MySQL. Quy trình backup volume áp dụng cho bản sao cũ và bản ghi filesystem còn tồn tại.
+
+AIStor Phase 1 đã chạy trên Ubuntu WSL2 tại cổng 19000. Backend Docker dùng host.docker.internal:19000. Máy hiện tại đã cutover Phase 3. Volume cũ giữ làm bản sao. Ảnh đĩa ext4 đang dùng nằm tại `D:\C12-InternalApp\minio-data\c12-storage.ext4`. Bản sao trước cutover nằm tại `D:\C12-InternalApp\backups\minio-cutover-20261203-003020`.
+
+Phase 2 thêm adapter S3 và migration 012 cho provider từng tệp. `FILE_STORAGE_PROVIDER=filesystem` là giá trị mặc định. Khi chuẩn bị cutover Phase 3, cấu hình `MINIO_ENDPOINT`, `MINIO_BUCKET`, `MINIO_ACCESS_KEY` và `MINIO_SECRET_KEY` trong .env khi backend cần truy cập MinIO. Tính dung lượng ổ tạm theo số upload đồng thời, mỗi request có thể dùng tới 60 MB trong tmpdir. Log FILE_STORAGE_RECONCILIATION_REQUIRED và FILE_MULTIPART_RECONCILIATION_REQUIRED chỉ ra khóa cần đối soát khi dọn thất bại.
+
+### Di chuyển tệp sang MinIO
+
+Dừng luồng ghi trong lúc chốt manifest và đổi provider. Tạo bản sao MySQL và tar của volume theo cùng mốc, ghi SHA-256 của cả hai và kiểm tra đọc được tar. Giữ frontend trong cửa sổ bảo trì trong khi backend áp dụng migration 012.
+
+Chạy từ root repo khi backend đã có cấu hình MinIO.
+
+```powershell
+docker compose -f deploy/docker-compose.yml exec -T backend node src/modules/files/migrate-to-minio.js --dry-run
+docker compose -f deploy/docker-compose.yml exec -T backend node src/modules/files/migrate-to-minio.js --apply
+docker compose -f deploy/docker-compose.yml exec -T backend node src/modules/files/migrate-to-minio.js --verify
+```
+
+Dry-run đọc và kiểm SHA-256 theo metadata MySQL, gồm cả tệp archive. Apply kiểm tra tệp nguồn, giữ khóa gốc và xác minh object trước khi đổi provider trên từng hàng. Nếu chạy lại sau lỗi, object đã tồn tại phải có checksum đúng. Verify yêu cầu mọi hàng đọc được qua MinIO. Khi cả ba bước đạt, đặt FILE_STORAGE_PROVIDER=minio và recreate backend. Sau đó mở lại frontend.
+
+Rollback luồng ghi bằng FILE_STORAGE_PROVIDER=filesystem và recreate backend, đồng thời giữ MINIO_ENDPOINT, credential và MinIO đang chạy để tiếp tục đọc hàng đã chuyển. Nếu phải ngừng MinIO, trước tiên sao chép ngược và xác minh tất cả object theo manifest, rồi mới đổi provider từng hàng. Giữ volume gốc trong suốt giai đoạn nghiệm thu.
+
+### Vận hành MinIO sau cutover
+
+- Trên máy Windows hiện tại, chạy Ubuntu WSL2 trước khi khởi động stack. Tác vụ C12-MinIO-WSL giữ distro chạy sau đăng nhập. Kiểm tra dịch vụ bằng wsl -d Ubuntu -- systemctl status minio và mount bằng wsl -d Ubuntu -- findmnt /srv/c12-minio. Khi chuyển máy, cài AIStor bản phù hợp, kích hoạt bằng giấy phép riêng tư và chuẩn bị filesystem Linux trên ổ dữ liệu.
+- Bucket c12-attachments dùng tài khoản ứng dụng giới hạn theo bucket. Quản trị bucket qua mc với alias quản trị cấu hình cục bộ. Console web trên máy này đã tắt sau khi kiểm tra Docker Desktop có thể truy cập cổng loopback. Xem và tải tệp hằng ngày qua ứng dụng, nơi kiểm tra quyền và hiển thị tên gốc.
+- Theo dõi dung lượng bằng df -h /srv/c12-minio trong Ubuntu, dung lượng trống ổ D trên Windows và mc du ALIAS/c12-attachments với alias quản trị. Theo dõi lỗi upload, thời gian chờ S3 và log đối soát object. Lập dung lượng dự phòng cho thư mục upload tạm của backend.
+- Sao lưu sau cutover cần MySQL, object MinIO và volume cũ nếu còn hàng filesystem. Tạm dừng ghi. Xuất dump, chạy manifest xác minh và sao chép object theo khóa vào kho backup riêng với mc mirror từ bucket tới thư mục backup trống. Giữ checksum và manifest cùng mốc thời gian. Khi phục hồi, nạp object vào bucket staging và dump vào MySQL staging, kiểm tra checksum, quyền, tên và liên kết trước khi trỏ ứng dụng vào cặp dữ liệu đó.
+- Giữ nguồn backup và bản trước phục hồi cho đến khi nghiệm thu. Khi quay lại filesystem, giữ MinIO hoạt động cho hàng lưu ở MinIO. Xem mục di chuyển để làm rollback luồng ghi.
+
+Nếu upload báo FILE_STORAGE_UNAVAILABLE, kiểm tra trạng thái Ubuntu và chạy Start-ScheduledTask -TaskName C12-MinIO-WSL nếu tác vụ đang dừng. Xác minh lại readiness của MinIO từ backend trước khi tiếp tục. Trạng thái healthy của backend hiện kiểm MySQL, vì vậy cần kiểm endpoint MinIO riêng.
+
+
+### Calendar và Activity khi nâng cấp
+
+Backend áp dụng migration 011 lên lịch sử hiện có. Triển khai frontend cùng backend để widget, drawer và hai timeline dùng API hiện hành. Kiểm ngày theo Asia/Ho_Chi_Minh và xác nhận kết nối Socket.IO khi widget chưa phản ánh thay đổi. Xem [kết quả nghiệm thu](testing-status.md).

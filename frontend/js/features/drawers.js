@@ -69,7 +69,14 @@ async function enterApiWorkspace(user) {
   try {
     state = await C12Api.loadWorkspace();
     session = user.id; page = 'home'; location.hash = page;
-    C12Api.connectSocket(window.C12RealtimeRefreshHandler(refreshApiWorkspace));
+    const refreshWorkspace = window.C12RealtimeRefreshHandler(refreshApiWorkspace);
+    C12Api.connectSocket((name, payload) => {
+      if (name === 'socket.reconnected' || /^(task|resource)\./.test(name)) {
+        void refreshActivityWidget();
+        void loadActivityBrowser({ refresh: true });
+      }
+      return refreshWorkspace(name, payload);
+    });
     render();
   } catch (error) { C12Api.report(error); auth(); }
 }
@@ -251,7 +258,7 @@ function knowledgeDrawer(id) {
     <div class="notice">${esc(k.note || 'Tài liệu chuyên môn nội bộ')}</div>
     <h3 style="color:var(--text-contrast-primary)">Tệp đính kèm</h3>
     ${k.files.map((f, i) => `<div class="flex between">${fileLinks([f])}${canWrite ? `<button class="icon-btn" data-remove-file="${i}" aria-label="Xóa tệp">${icon('trash')}</button>` : ''}</div>`).join('') || '<p class="muted">Chưa có tệp đính kèm.</p>'}
-    ${canWrite ? `<label class="field"><span>Thêm tệp đính kèm (tối đa 2 MB / tệp)</span><input id="attachKnowledge" type="file" multiple></label>
+    ${canWrite ? `<label class="field"><span>Thêm tệp đính kèm (tối đa 60 MB / tệp)</span><input id="attachKnowledge" type="file" multiple></label>
     <div class="flex gap">
       <button class="btn" id="editKnowledge">${icon('edit')}Chỉnh sửa</button>
       <button class="btn danger" id="deleteKnowledge">${icon('trash')}Lưu trữ bài</button>

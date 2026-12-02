@@ -43,6 +43,7 @@ function action(a) {
 }
 
 function closeOverlay() {
+  const returnToActivity = $('#drawerScrim .drawer')?.onActivityClose;
   if (typeof formTask !== 'undefined') formTask = null;
   if (typeof taskDraftFiles !== 'undefined') taskDraftFiles = {};
   if (typeof taskDraftDocuments !== 'undefined') taskDraftDocuments = {};
@@ -51,6 +52,7 @@ function closeOverlay() {
   drawerState = null;
   restoreOverlayFocus();
   flushPendingRealtimeRefresh();
+  returnToActivity?.();
 }
 
 function flushPendingRealtimeRefresh() {

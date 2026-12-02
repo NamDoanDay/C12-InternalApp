@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
-export async function recordRevision(connection, { entityType, entityId, actorId, action, changes = [], snapshot = null }) {
+export async function recordRevision(connection, { entityType, entityId, actorId, action, changes = [], snapshot = null, deletionAudience = null }) {
   await connection.execute(
-    `INSERT INTO entity_revisions (id, entity_type, entity_id, actor_id, action, changes_json, snapshot_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [randomUUID(), entityType, entityId, actorId, action, JSON.stringify(changes), snapshot == null ? null : JSON.stringify(snapshot)]
+    `INSERT INTO entity_revisions (id, entity_type, entity_id, actor_id, action, changes_json, snapshot_json, actor_name_at_write, deletion_audience_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT display_name FROM app_users WHERE id = ?), ?)`,
+    [randomUUID(), entityType, entityId, actorId, action, JSON.stringify(changes), snapshot == null ? null : JSON.stringify(snapshot), actorId, deletionAudience == null ? null : JSON.stringify(deletionAudience)]
   );
 }
 

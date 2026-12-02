@@ -622,7 +622,7 @@ async function storeFiles(files) {
   const draftAtStart=formTask, overlayAtStart=$('#overlay')?.firstElementChild;
   let refs=[], pending={};
   for(const file of files){
-    if(file.size>2*1024*1024)throw Error('Mỗi tệp tối đa 2 MB.');
+    if(file.size>60_000_000)throw Error('Mỗi tệp tối đa 60 MB.');
     if (window.C12Api?.authenticated) {
       const uploaded = await C12Api.uploadFile(file);
       refs.push({ id: uploaded.id, name: uploaded.name, size: uploaded.size, mediaType: uploaded.mediaType });

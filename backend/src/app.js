@@ -14,6 +14,7 @@ import { createKnowledgeRouter } from './modules/knowledge/routes.js';
 import { createSharedLinksRouter } from './modules/shared-links/routes.js';
 import { createFilesRouter } from './modules/files/routes.js';
 import { createNotificationsRouter } from './modules/notifications/routes.js';
+import { createActivityRouter } from './modules/activity/routes.js';
 import swaggerUi from 'swagger-ui-express';
 import { openapi } from './openapi.js';
 
@@ -52,6 +53,7 @@ export function createApp({ pool, config }) {
   app.use('/api/v1/users', createSelfProfileRouter({ pool }));
   app.use('/api/v1/admin', requireAdmin, createUsersRouter({ pool }));
   app.use('/api/v1/documents', createDocumentsRouter({ pool }));
+  app.use('/api/v1/activity', createActivityRouter({ pool }));
   app.use('/api/v1/tasks', createTasksRouter({ pool }));
   app.use('/api/v1/resources', createResourcesRouter({ pool }));
   app.use('/api/v1/organization', createOrganizationRouter({ pool }));

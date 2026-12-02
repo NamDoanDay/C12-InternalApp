@@ -8,7 +8,7 @@ Cập nhật 29/11/2026. SPA vanilla đọc và ghi dữ liệu nghiệp vụ ch
 - `frontend/js/core/foundation.js` khởi tạo state rỗng. Workspace và phiên nghiệp vụ lấy từ API. LocalStorage lưu tùy chọn giao diện như theme/palette. Các helper của prototype còn trong source để tương thích.
 - `backend/src/` là Node.js/Express modular monolith. Modules hiện có: auth, users/registrations, organization, documents, tasks, resources, knowledge, files và notifications. API prefix `/api/v1`; health endpoints, Swagger `/api/docs`, OpenAPI `/api/openapi.json`.
 - `database/migrations/` là migration có ledger; `database/seeds/` chỉ tạo admin bootstrap một lần, không seed dữ liệu nghiệp vụ mẫu. Các lần khởi động sau không xóa dữ liệu.
-- `deploy/docker-compose.yml` chạy MySQL, backend, Nginx frontend. Nginx proxy `/api/` và `/socket.io/`; MySQL và file uploads có named volumes. `.env` và secret bootstrap không được commit.
+- `deploy/docker-compose.yml` chạy MySQL, backend, Nginx frontend. Nginx proxy `/api/` và `/socket.io/`; MySQL và tệp filesystem cũ có named volumes. MinIO chạy ngoài Compose trên máy đã cutover. `.env` và secret bootstrap không được commit.
 - Root `index.html` là preview tài liệu, không phải app entry.
 
 ## State, auth và API sync
@@ -27,7 +27,7 @@ Cập nhật 29/11/2026. SPA vanilla đọc và ghi dữ liệu nghiệp vụ ch
 - Mọi input SQL dùng tham số. Ghi nhiều bước dùng transaction; history/audit và outbox được ghi cùng transaction; Socket.IO chỉ phát sau commit.
 - Archive là cách xóa mặc định; foreign keys dùng RESTRICT và liên kết/history được giữ. Không chạy reset/truncate khi ứng dụng khởi động.
 - Database mới chỉ có một tài khoản admin bootstrap đã hash và bắt đổi mật khẩu; các bảng nghiệp vụ rỗng. Không dùng mock data và không nhập workspace localStorage cũ.
-- File bytes lưu ngoài web root tại `FILE_STORAGE_DIR`; MySQL giữ metadata và link. Volume uploads cần được mount để giữ tệp.
+- File bytes nằm ở filesystem hoặc MinIO theo `stored_files.storage_provider`. MySQL giữ metadata và liên kết. Backend mặc định ghi filesystem khi thiếu cấu hình provider. Máy đã cutover Phase 3 đặt `FILE_STORAGE_PROVIDER=minio` trong .env. Upload được lưu tạm trên đĩa để đếm byte và tính SHA-256 trước khi ghi kho. Download được stream qua API đã kiểm quyền.
 
 ## Khởi chạy và kiểm chứng
 
@@ -38,3 +38,12 @@ MySQL QA gần nhất đạt 25/25, gồm transaction tạo task khi sửa resou
 ## Quy tắc mở rộng
 
 Thêm module backend trong `backend/src/modules/<domain>/`, dùng schema validation, service/route theo convention, quyền trong API, prepared statements và transaction cho writes. Ghi revision + outbox trước commit; relay event chỉ sau commit. Thêm migration append-only trong `database/migrations/`; không chỉnh migration đã chạy và không seed business mock. Frontend gọi API qua `C12Api`, giữ token trong memory, hiển thị lỗi có scope/request ID và không ghi business state vào localStorage. Cập nhật API contract, SPEC/permissions nếu nghiệp vụ thay đổi và plan bằng bằng chứng kiểm chứng.
+
+## Lưu trữ tệp trên máy đã cutover
+
+Adapter `backend/src/modules/files/storage.js` dùng SDK MinIO. Migration 012 thêm `stored_files.storage_provider`. `FILE_STORAGE_DIR` phục vụ bản ghi filesystem và nguồn di chuyển. AIStor chạy trong Ubuntu WSL2, dữ liệu ext4 trên ổ D. Xem [hướng dẫn triển khai](DEPLOYMENT.md#lưu-trữ-và-chuyển-dữ-liệu-sang-minio).
+
+
+## Calendar và Activity
+
+Frontend Thống kê gọi API Activity theo ngày Việt Nam. Drawer dùng cùng API để tìm và phân trang, rồi mở chi tiết đối tượng đang hoạt động hoặc snapshot nhận diện đã xóa. Module `backend/src/modules/activity/` đọc `entity_revisions`. Migration 011 bổ sung tên người thực hiện, phạm vi người xem lúc xóa và chỉ mục thời gian/ID. Socket.IO outbox báo thay đổi sau commit để frontend truy vấn lại theo quyền. Xem [API contract](API_CONTRACT.md#calendar-và-activity).

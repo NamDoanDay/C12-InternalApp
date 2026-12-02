@@ -118,3 +118,8 @@ Không tự chạy test/build trừ khi user yêu cầu. Khi được yêu cầu
 - Realtime event là tín hiệu tải lại dữ liệu qua API. Client hoãn tải lại khi modal mở và bỏ snapshot đến muộn nếu người dùng đã mở form. Các ca Task/Resource với stale version và Socket.IO thật đã được kiểm tra, xem [testing-status.md](testing-status.md).
 - Loading, empty, unauthorized, archived và retry states phải giữ cùng layout/surface hiện hữu; archived links được hiển thị trong lịch sử/chi tiết nhưng không cho gán mới.
 - Theo dõi trạng thái tích hợp và phạm vi nghiệm thu tại [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+
+
+## Calendar và Activity
+
+Widget mặc định hiển thị hôm nay theo giờ Việt Nam. Đổi tháng giữ ngày lọc cho đến khi chọn ngày khác. View All giữ ngày, từ khóa và vị trí đọc khi quay lại. Cập nhật realtime giới hạn trong vùng hoạt động để giữ form đang nhập. Tệp nghiệp vụ kiểm giới hạn 60 MB ở UI và gửi qua API. Ảnh theme có giới hạn riêng.

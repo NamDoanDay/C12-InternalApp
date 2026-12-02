@@ -178,6 +178,7 @@ window.C12Api = (() => {
     clearSession();
   }
   async function uploadFile(file) {
+    if (file.size > 60_000_000) throw apiError('Mỗi tệp tối đa 60 MB.', 'Frontend', 'FILE_TOO_LARGE');
     const result = await request('/files', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name), 'X-File-Media-Type': file.type || 'application/octet-stream' }, body: file });
     return result.data;
   }
@@ -408,7 +409,7 @@ window.C12Api = (() => {
     });
   }
 
-  return { request, get, post, patch, all, login, logout, changePassword, uploadFile, downloadFile, taskPayload, refresh, loadWorkspace, persistWorkspace, connectSocket,
+  return { request, get, post, patch, all, login, logout, changePassword, uploadFile, downloadFile, taskPayload, mapTask, mapResource, refresh, loadWorkspace, persistWorkspace, connectSocket,
     get user() { return currentUser; }, get authenticated() { return Boolean(accessToken && currentUser); }, report,
     setSession(data) { acceptSession(data); },
     updateCurrentUser(data) {

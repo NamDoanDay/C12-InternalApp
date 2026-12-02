@@ -449,8 +449,120 @@ function taskMatchesFilters(t) {
 
 let taskViewMode = 'board';
 let statsActiveGroup = '';
-let calSelectedDate = '2026-11-18';
-let calMonth = 10, calYear = 2026;
+const activityToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+let calSelectedDate = activityToday();
+let calMonth = Number(calSelectedDate.slice(5, 7)) - 1, calYear = Number(calSelectedDate.slice(0, 4));
+let activityBrowser = null;
+const activityRow = item => `<button type="button" class="btn activity-item" data-activity-id="${esc(item.id)}"><span class="activity-content"><strong>${esc(item.title)}</strong><small>${esc(revisionSubtitle(item.actorName, item.createdAt))}</small></span></button>`;
+
+async function refreshActivityWidget() {
+  const list = $('#statsActivityList');
+  if (!list) return;
+  const date = calSelectedDate;
+  const request = Symbol();
+  list.activityRequest = request;
+  try {
+    const result = await C12Api.get('/activity?limit=5&date=' + date);
+    if (!list.isConnected || list.activityRequest !== request) return;
+    const focused = list.contains(document.activeElement) ? document.activeElement.dataset.activityId : '';
+    list.innerHTML = result.items.map(activityRow).join('') || '<p>Không có hoạt động trong ngày đã chọn.</p>';
+    if (focused) list.querySelector('[data-activity-id="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
+  } catch {
+    if (list.isConnected && list.activityRequest === request) list.textContent = 'Không tải được hoạt động.';
+  }
+}
+
+async function loadActivityBrowser({ append = false, refresh = false } = {}) {
+  const browser = activityBrowser, list = $('#activityBrowserList');
+  if (!browser || !list) return;
+  const request = Symbol();
+  browser.request = request;
+  const params = new URLSearchParams({ limit: String(refresh ? Math.min(100, Math.max(30, browser.items.length)) : 30), q: browser.query });
+  if (!browser.allDays) params.set('date', browser.date);
+  if (append && browser.cursor) params.set('cursor', browser.cursor);
+  const status = $('#activityBrowserStatus'), more = $('#activityBrowserMore');
+  status.textContent = refresh ? '' : 'Đang tải…';
+  more.disabled = true;
+  try {
+    const data = await C12Api.get('/activity?' + params);
+    if (!list.isConnected || browser.request !== request) return;
+    const scroll = list.scrollTop, focused = document.activeElement?.dataset.activityId;
+    browser.items = append ? [...browser.items, ...data.items] : data.items;
+    browser.cursor = data.nextCursor;
+    list.innerHTML = browser.items.map(activityRow).join('');
+    list.scrollTop = scroll;
+    if (focused) list.querySelector('[data-activity-id="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
+    status.textContent = browser.items.length ? '' : 'Không tìm thấy hoạt động.';
+    more.hidden = !browser.cursor;
+  } catch {
+    if (list.isConnected && browser.request === request) status.textContent = 'Không tải được hoạt động.';
+  } finally {
+    if (list.isConnected && browser.request === request) more.disabled = false;
+  }
+}
+
+function openActivityBrowser(browser = { date: calSelectedDate, query: '', allDays: false, items: [], cursor: null, scroll: 0 }) {
+  activityBrowser = browser;
+  drawer('Activity', '', `<section class="panel-pad" style="display:flex;flex-direction:column;min-height:0;flex:1;gap:12px">
+    <label class="field"><span>Tìm hoạt động</span><input id="activityBrowserSearch" type="search" maxlength="180" value="${esc(browser.query)}" placeholder="Người thao tác, mã hoặc tiêu đề"></label>
+    <label><input id="activityBrowserAll" type="checkbox" ${browser.allDays ? 'checked' : ''}> Tất cả ngày</label>
+    <p role="status" id="activityBrowserStatus"></p>
+    <div class="activity-list" id="activityBrowserList" style="min-height:0;overflow:auto">${browser.items.map(activityRow).join('')}</div>
+    <button class="btn" type="button" id="activityBrowserMore" ${browser.cursor ? '' : 'hidden'}>Tải thêm</button>
+  </section>`);
+  const list = $('#activityBrowserList');
+  list.scrollTop = browser.scroll;
+  if (browser.focused) list.querySelector('[data-activity-id="' + CSS.escape(browser.focused) + '"]')?.focus({ preventScroll: true });
+  let timer;
+  const reload = () => {
+    clearTimeout(timer);
+    browser.request = null;
+    browser.cursor = null;
+    $('#activityBrowserMore').hidden = true;
+    list.scrollTop = 0;
+    timer = setTimeout(() => { if (list.isConnected) void loadActivityBrowser(); }, 220);
+  };
+  $('#activityBrowserSearch').oninput = event => { browser.query = event.target.value; reload(); };
+  $('#activityBrowserAll').onchange = event => { browser.allDays = event.target.checked; reload(); };
+  $('#activityBrowserMore').onclick = () => loadActivityBrowser({ append: true });
+  void loadActivityBrowser({ refresh: browser.items.length > 0 });
+}
+
+document.addEventListener('click', async event => {
+  const button = event.target.closest('[data-activity-id]');
+  if (!button) return;
+  const origin = button.closest('.activity-list');
+  const list = button.closest('#activityBrowserList');
+  const browser = list ? activityBrowser : null;
+  button.disabled = true;
+  try {
+    const entry = await C12Api.get('/activity/' + encodeURIComponent(button.dataset.activityId));
+    if (!origin?.isConnected || (!browser && $('#overlay').children.length)) return;
+    if (browser) { browser.scroll = list.scrollTop; browser.focused = entry.id; }
+    if (entry.deleted) {
+      drawer(entry.title, 'Đã xóa', `<section class="panel-pad"><strong>Đã xóa</strong><p>${esc(revisionSubtitle(entry.actorName, entry.createdAt))}</p>
+        <p>${esc(Object.values(entry.snapshot || {}).filter(Boolean).join(' · '))}</p><p>${esc(entry.changes.join(', '))}</p></section>`);
+    } else if (entry.entityType === 'task') {
+      await taskDrawer(entry.entityId, '', { live: true });
+    } else {
+      await resourceDetailV7(entry.entityId, '', { current: true });
+    }
+    if (browser && !list.isConnected) {
+      const head = $('#drawerScrim .drawer-head');
+      if (head) {
+        const back = document.createElement('button');
+        back.type = 'button';
+        back.className = 'btn';
+        back.textContent = 'Quay lại Activity';
+        back.onclick = () => openActivityBrowser(browser);
+        head.closest('.drawer').onActivityClose = back.onclick;
+        head.prepend(back);
+      }
+    }
+  } catch (error) { C12Api.report(error); }
+  finally { button.disabled = false; }
+});
+
 
 function tasksView() {
   let all = visibleTasks(),
@@ -606,17 +718,6 @@ function statsWorkspace() {
   const summaryTasks = ts.filter(taskMatchesFilters).filter(t => [t.title, t.code, fmt(t.start), fmt(t.due), t.start, t.due].join(' ').toLocaleLowerCase('vi').includes(taskSearch.toLocaleLowerCase('vi')));
   activeTaskFilter.bucket = savedBucket;
 
-  // Activities
-  let activities = [
-    { actor: 'Nguyễn Minh An', initials: 'MA', color: '#3b82f6', action: 'Tạo công việc Task-HT-01', time: '18/11/2026 | 08:30', date: '2026-11-18' },
-    { actor: 'Trần Minh Bình', initials: 'MB', color: '#8b5cf6', action: 'Cập nhật tài nguyên hệ thống Cà Mau', time: '18/11/2026 | 09:15', date: '2026-11-18' },
-    { actor: 'Lê Ngọc Chi', initials: 'NC', color: '#10b981', action: 'Hoàn thành nhiệm vụ kiểm tra vận hành', time: '18/11/2026 | 11:20', date: '2026-11-18' },
-    { actor: 'Phạm Quốc Dũng', initials: 'QD', color: '#f59e0b', action: 'Thêm tài liệu kiến thức mới', time: '17/11/2026 | 14:00', date: '2026-11-17' },
-    { actor: 'Vũ Hoàng Hà', initials: 'HH', color: '#ef4444', action: 'Điều chuyển nhân sự sang nhóm Mạng', time: '16/11/2026 | 16:45', date: '2026-11-16' },
-  ];
-
-  let filteredActivities = calSelectedDate ? activities.filter(a => a.date === calSelectedDate) : activities;
-
   return head('Thống kê công việc') +
     `<section class="surface stats-summary-surface"><div class="section-title"><h2>Tổng quan công việc</h2></div>${summaryCards(summaryTasks, true, true)}</section>` +
     `<div class="stats-grid-layout">
@@ -667,11 +768,11 @@ function statsWorkspace() {
       <aside>
         <div class="calendar-widget">
           <div class="calendar-head">
-            <span>Calender</span>
+            <span>Calendar</span>
             <span style="color:var(--muted)">${icon('chevron')}</span>
           </div>
           <div class="calendar-month-nav">
-            <span style="font-weight:600;font-size:14px">Tháng 11 · 2026</span>
+            <span style="font-weight:600;font-size:14px">Tháng ${calMonth + 1} · ${calYear}</span>
             <div style="display:flex;gap:6px">
               <button type="button" class="icon-btn-sm" id="calPrevMonth">‹</button>
               <button type="button" class="icon-btn-sm" id="calNextMonth">›</button>
@@ -679,13 +780,13 @@ function statsWorkspace() {
           </div>
           <div class="calendar-days-grid">
             ${['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map(d => `<span class="calendar-day-label">${d}</span>`).join('')}
-            ${/* Empty slots for Nov 1, 2026 (Sunday starts at 0) */ ''}
-            ${Array.from({ length: 30 }, (_, i) => {
+            ${'<span aria-hidden="true"></span>'.repeat(new Date(calYear, calMonth, 1).getDay())}
+            ${Array.from({ length: new Date(calYear, calMonth + 1, 0).getDate() }, (_, i) => {
               let dayNum = i + 1;
-              let dateStr = `2026-11-${String(dayNum).padStart(2, '0')}`;
+              let dateStr = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
               let isSelected = calSelectedDate === dateStr;
-              let isToday = dayNum === 18;
-              return `<button type="button" class="calendar-day-btn ${isSelected ? 'selected' : ''} ${isToday ? 'today' : ''}" data-cal-day="${dateStr}">
+              let isToday = dateStr === activityToday();
+              return `<button type="button" class="calendar-day-btn ${isSelected ? 'selected' : ''} ${isToday ? 'today' : ''}" aria-pressed="${isSelected}" data-cal-day="${dateStr}">
                 ${dayNum}
               </button>`;
             }).join('')}
@@ -697,17 +798,7 @@ function statsWorkspace() {
             <h3>Activity</h3>
             <button type="button" class="link-button" id="activityViewAll" style="font-size:12px;font-weight:600;color:var(--action)">View All</button>
           </div>
-          <div class="activity-list">
-            ${filteredActivities.map(a => `
-              <div class="activity-item">
-                <div class="activity-avatar" style="background:${a.color}">${a.initials}</div>
-                <div class="activity-content">
-                  <strong>${esc(a.action)}</strong>
-                  <small>${a.actor} · ${a.time}</small>
-                </div>
-              </div>
-            `).join('') || '<p class="small muted" style="padding:10px 0;text-align:center">Không có hoạt động nào trong ngày đã chọn.</p>'}
-          </div>
+          <div class="activity-list" id="statsActivityList">Đang tải…</div>
         </div>
       </aside>
     </div>`;
@@ -746,14 +837,22 @@ function bindWorkspace() {
 
   // Stats calendar day click
   $$('[data-cal-day]').forEach(btn => btn.onclick = () => {
-    calSelectedDate = calSelectedDate === btn.dataset.calDay ? '' : btn.dataset.calDay;
+    calSelectedDate = btn.dataset.calDay;
     render();
+    document.querySelector('[data-cal-day="' + calSelectedDate + '"]')?.focus();
   });
 
-  $('#activityViewAll')?.addEventListener('click', () => {
-    calSelectedDate = '';
-    render();
-  });
+  for (const [selector, delta] of [['#calPrevMonth', -1], ['#calNextMonth', 1]]) {
+    $(selector)?.addEventListener('click', () => {
+      const month = new Date(calYear, calMonth + delta, 1);
+      calMonth = month.getMonth();
+      calYear = month.getFullYear();
+      render();
+      $(selector)?.focus();
+    });
+  }
+  $('#activityViewAll')?.addEventListener('click', () => openActivityBrowser());
+  void refreshActivityWidget();
 
   // Task click to view detail drawer
   $$('[data-task]').forEach(e => e.onclick = () => taskDrawer(e.dataset.task));

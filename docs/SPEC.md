@@ -194,7 +194,7 @@ Trang chính hiển thị thông tin tổ (tên tổ, quân số từ nhân sự
 
 Trang chính tính summary task trong phạm vi được xem; các nút truy cập nhanh điều hướng tới task, resource, catalog, graph, knowledge và stats. Số quân số tính theo toàn bộ `state.people`, số nhóm theo nhóm chưa archive; tên tổ/phiên bản là nội dung tĩnh trong view.
 
-Thống kê task tính summary theo task user được xem và áp dụng bộ lọc task đang có. Card “Tổng công việc” mở màn task với tab tổng. Theo nhóm quản lý là accordion có số task/hoàn thành/chậm muộn và bảng chi tiết. **Hiện trạng code:** widget Activity dùng năm bản ghi fixture tĩnh; lịch cố định tháng 11/2026, chọn ngày chỉ lọc Activity fixture. Không coi lịch/Activity là dữ liệu live, và nút đổi tháng chưa có đầy đủ logic thay đổi tháng trong implementation hiện tại.
+Thống kê task tính summary theo task user được xem và áp dụng bộ lọc task đang có. Card “Tổng công việc” mở màn task với tab tổng. Theo nhóm quản lý là accordion có số task/hoàn thành/chậm muộn và bảng chi tiết. Calendar và Activity lấy dữ liệu qua API theo quyền. Xem quy tắc Calendar và Activity bên dưới.
 
 ## 12. Quyền
 
@@ -220,3 +220,29 @@ Không dùng các key workspace/session local legacy làm nguồn dữ liệu; k
 - Ô mật khẩu/“Ghi nhớ đăng nhập” trên trang đăng nhập chưa có hành vi xác thực/lưu tương ứng; cần quyết định nếu muốn chuyển prototype thành đăng nhập thực.
 - Tìm kiếm toàn cục hiện hành chỉ tìm task; các entity khác có tìm kiếm riêng theo màn. Nếu yêu cầu tìm kiếm hợp nhất, cần chốt loại entity và quyền hiển thị.
 - Trong giai đoạn chuyển đổi, xác thực và dữ liệu cục bộ chưa được thay bằng server cho đến khi Phase 2/5 hoàn tất; xem [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) để biết trạng thái thực.
+
+## Calendar, Activity và lịch sử Task/Tài nguyên
+
+- Widget hiển thị tối đa 5 mốc mới nhất trong ngày đã chọn. Mở Thống kê chọn hôm nay theo Asia/Ho_Chi_Minh. Ngày Activity là ngày giao dịch lưu thành công. Đổi tháng chỉ đổi tháng hiển thị. Bấm lại ngày đang chọn vẫn giữ bộ lọc.
+- View All mở drawer bên phải theo ngày đang chọn, có Tất cả ngày, tải thêm, mới nhất trước. Tìm theo người thao tác, mã/tên task, đơn vị, hệ thống và tiêu đề hoạt động.
+- Activity và lịch sử chi tiết dùng chung tiêu đề theo các mẫu dưới đây. Subtitle dùng tên người thực hiện tại thời điểm thao tác và thời gian theo dạng «Nguyễn Văn A · 02/12/2026 | 14:05».
+
+| Thao tác | Task | Tài nguyên |
+|---|---|---|
+| Tạo | Thêm mới công việc - Mã task | Thêm mới tài nguyên - Tên đơn vị - Tên hệ thống |
+| Sửa | Cập nhật Task - Mã task - Trường thay đổi | Cập nhật tài nguyên - Tên đơn vị - Tên hệ thống - Trường thay đổi |
+| Xóa | Xóa Task - Mã task | Xóa tài nguyên - Tên đơn vị - Tên hệ thống |
+
+- Mỗi lần lưu tạo một mục cho mỗi bản ghi thực sự thay đổi. Tạo tài nguyên kèm task sinh hai mục. Tiêu đề dài hiện hai trường đầu và +N trường, lịch sử liệt kê đầy đủ.
+- Bao phủ sửa ô, thêm/xóa hàng hoặc cột, liên kết task/công văn, tệp, trường tùy chỉnh và cả hai tab cấp phát. Giá trị còn lại tự tính thuộc cùng mốc sửa nguồn. Thay đổi cột nhiều hệ thống tạo một mục tổng hợp theo công văn/phạm vi bảng.
+- Admin xem toàn bộ. Với bản ghi hiện hữu, quyền xem hiện tại chi phối danh sách, tìm kiếm, số đếm và chi tiết. Với bản ghi đã xóa, dùng phạm vi quyền tại thời điểm xóa. Mục tổng hợp chỉ tiết lộ dữ liệu trong phạm vi được xem.
+- Bấm hoạt động mở drawer chi tiết hiện tại. Bản ghi đã xóa hiển thị snapshot chỉ đọc và nhãn Đã xóa. Quay lại khôi phục ngày, từ khóa và vị trí cuộn.
+- Mốc cũ được đưa vào khi xác định được đối tượng và quyền. Thiếu thông tin trường thì hiện “Chi tiết trường cập nhật chưa được lưu”. Socket.IO cập nhật widget và drawer sau commit theo ngày, bộ lọc và quyền, bảo toàn draft và vị trí đang đọc.
+
+
+## Tệp đính kèm và MinIO
+
+- Tệp nghiệp vụ tải qua ứng dụng, giữ tên gốc và liên kết với Task, Tài nguyên, Văn bản hoặc Kiến thức theo luồng tương ứng. Giới hạn mỗi tệp là 60 MB (60.000.000 byte). Áp chính sách định dạng và quyền ở API.
+- Máy hiện tại ghi tệp mới vào bucket riêng tư c12-attachments trên MinIO AIStor ngoài Docker. MySQL giữ metadata, SHA-256, nơi lưu và liên kết. Ứng dụng dùng ID tệp để tải xuống, giữ nguyên liên kết khi chuyển kho. Các bản ghi filesystem còn được đọc từ volume cũ theo provider.
+- Lưu trữ tệp bằng archive ẩn tệp khỏi luồng đọc thông thường. Admin có thể khôi phục. Bytes vẫn được giữ trong kho trong cả hai thao tác.
+- Người dùng tải tệp qua ứng dụng theo quyền. Quản trị kho và phục hồi theo [DEPLOYMENT](DEPLOYMENT.md#vận-hành-minio-sau-cutover).

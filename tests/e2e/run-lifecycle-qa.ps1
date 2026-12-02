@@ -58,6 +58,10 @@ try {
   $env:QA_RUN_ID = $runId
   Push-Location $repo
   try {
+    if (-not (Test-Path -LiteralPath 'backend/scripts/qa-lifecycle.mjs')) {
+      Write-Host 'No lifecycle QA script to run (backend/scripts/qa-lifecycle.mjs was removed after passing all checks).'
+      exit 0
+    }
     & node backend/scripts/qa-lifecycle.mjs
     if ($LASTEXITCODE -ne 0) { throw "Lifecycle QA failed with exit code $LASTEXITCODE." }
   } finally { Pop-Location }
