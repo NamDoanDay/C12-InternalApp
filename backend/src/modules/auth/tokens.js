@@ -11,10 +11,11 @@ export function durationSeconds(value) {
   return seconds;
 }
 
-export function createAccessToken(user, secret, ttl) {
+export function createAccessToken(user, secret, ttl, sessionId, expiresAt) {
   const now = Math.floor(Date.now() / 1000);
   const header = encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const payload = encode(JSON.stringify({ sub: user.id, iat: now, exp: now + durationSeconds(ttl) }));
+  const deadline = expiresAt ? Math.floor(expiresAt.getTime() / 1000) : now + durationSeconds(ttl);
+  const payload = encode(JSON.stringify({ sub: user.id, iat: now, exp: Math.min(now + durationSeconds(ttl), deadline), sid: sessionId, sessionExp: deadline }));
   const unsigned = `${header}.${payload}`;
   return `${unsigned}.${createHmac('sha256', secret).update(unsigned).digest('base64url')}`;
 }
@@ -32,7 +33,7 @@ export function verifyAccessToken(token, secret) {
     const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
     if (header.alg !== 'HS256' || typeof payload.sub !== 'string' || !Number.isInteger(payload.exp)) return null;
     if (payload.exp <= Math.floor(Date.now() / 1000)) return null;
-    return { userId: payload.sub };
+    return { userId: payload.sub, sessionId: payload.sid, sessionExpiresAt: payload.sessionExp };
   } catch { return null; }
 }
 

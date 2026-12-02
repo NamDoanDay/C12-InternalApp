@@ -19,7 +19,7 @@ export function createAuthRouter({ pool, config }) {
       const input = loginSchema.parse(req.body);
       const session = await service.login(input.identifier, input.password);
       setCookies(res, session, config);
-      res.json({ data: { user: session.user, accessToken: session.accessToken, expiresIn: session.expiresIn, csrfToken: session.csrfToken } });
+      res.json({ data: publicSession(session) });
     } catch (error) { next(validationError(error)); }
   });
 
@@ -28,14 +28,18 @@ export function createAuthRouter({ pool, config }) {
       const cookies = readCookies(req);
       const session = await service.rotate(cookies.refresh_token, cookies.csrf_token, req.get('x-csrf-token'));
       setCookies(res, session, config);
-      res.json({ data: { user: session.user, accessToken: session.accessToken, expiresIn: session.expiresIn, csrfToken: session.csrfToken } });
-    } catch (error) { next(error); }
+      res.json({ data: publicSession(session) });
+    } catch (error) {
+      if (error.status === 401) clearCookies(res, config);
+      next(error);
+    }
   });
 
   router.post('/logout', async (req, res, next) => {
     try {
       const cookies = readCookies(req);
-      await service.logout(cookies.refresh_token, cookies.csrf_token, req.get('x-csrf-token'));
+      const sessionId = await service.logout(cookies.refresh_token, cookies.csrf_token, req.get('x-csrf-token'));
+      if (sessionId) req.app.locals.disconnectLoginSession?.(sessionId);
       clearCookies(res, config);
       res.json({ data: { loggedOut: true } });
     } catch (error) { next(error); }
@@ -57,12 +61,17 @@ export function createAuthRouter({ pool, config }) {
   return router;
 }
 
+function publicSession(session) {
+  return { user: session.user, accessToken: session.accessToken, expiresIn: session.expiresIn, csrfToken: session.csrfToken,
+    sessionId: session.sessionId, sessionExpiresAt: session.expiresAt };
+}
+
 function setCookies(res, session, config) {
   const secure = config.COOKIE_SECURE === 'true' ? '; Secure' : '';
   const maxAge = Math.max(0, session.expiresAt.getTime() - Date.now());
-  res.append('Set-Cookie', `refresh_token=${session.refreshToken}; Path=/api/v1/auth; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(maxAge / 1000)}${secure}`);
+  res.append('Set-Cookie', `refresh_token=${session.refreshToken}; Path=/api/v1/auth; HttpOnly; SameSite=Strict; Max-Age=${Math.ceil(maxAge / 1000)}${secure}`);
   // The SPA reads this token from document.cookie at `/`; keep the refresh token path-restricted.
-  res.append('Set-Cookie', `csrf_token=${session.csrfToken}; Path=/; SameSite=Strict; Max-Age=${Math.floor(maxAge / 1000)}${secure}`);
+  res.append('Set-Cookie', `csrf_token=${session.csrfToken}; Path=/; SameSite=Strict; Max-Age=${Math.ceil(maxAge / 1000)}${secure}`);
 }
 
 function clearCookies(res, config) {

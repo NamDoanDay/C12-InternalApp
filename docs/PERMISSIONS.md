@@ -39,7 +39,7 @@ Các quyết định quyền đã xác nhận được ghi ở ma trận trên. 
 
 ## Lưu trữ link
 
-Tài khoản đăng nhập được xem, mở và thêm link. Chủ sở hữu sửa/xóa link do mình tạo. Admin sửa/xóa mọi link. Bản hiện tại kiểm quyền ở frontend trên dữ liệu localStorage cùng origin và cùng hồ sơ trình duyệt. Quy tắc phân quyền phía máy chủ thuộc giai đoạn API/MySQL.
+Tài khoản hoạt động hoàn thành đổi mật khẩu được xem, mở và thêm link. Chủ sở hữu sửa/xóa link do mình tạo. Admin sửa/xóa mọi link. API kiểm JWT và quyền chủ sở hữu hoặc admin trong transaction. Frontend ẩn thao tác ngoài quyền.
 
 ## Hiện trạng triển khai
 

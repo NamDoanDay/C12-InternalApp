@@ -168,9 +168,9 @@ Form hiện có số ký hiệu, loại văn bản, cấp, cơ quan, ngày ban h
 
 - Mục **Lưu trữ link** nằm trong **Chuyên môn tổ**. Màn **Danh sách link ứng dụng** có bộ tìm theo tiêu đề, URL hoặc mô tả. Bảng hiển thị STT, tiêu đề, URL, mô tả và thao tác, mặc định link mới trước. URL mở tab trình duyệt mới.
 - Drawer bên phải dùng cho thêm và sửa. Tiêu đề và URL bắt buộc. Mô tả tùy chọn. Chấp nhận HTTP(S), gồm địa chỉ nội bộ; tự thêm HTTPS nếu thiếu giao thức. URL chuẩn hóa bị trùng trong danh sách đang hoạt động thì báo lỗi. Xóa có xác nhận và đánh dấu lưu trữ.
-- Mọi tài khoản đăng nhập xem và thêm link. Người tạo sửa/xóa link của mình, admin quản lý mọi link. Bản frontend thực thi quy tắc trên giao diện và trong thao tác ghi cục bộ.
-- Bản hiện tại dùng khóa `c12-shared-links-v1` trong localStorage, chia sẻ giữa các tab hoặc tài khoản đăng nhập trong cùng hồ sơ trình duyệt và cùng origin. Các tab cập nhật qua sự kiện `storage`. Drawer giữ nội dung nhập và báo xung đột nếu bản ghi đã thay đổi.
-- Giai đoạn sau sẽ chuyển dữ liệu, quyền ghi và kiểm tra xung đột sang API/MySQL, đồng bộ giữa thiết bị qua Socket.IO. Chưa có màn hình khôi phục link đã xóa.
+- Tài khoản hoạt động hoàn thành đổi mật khẩu xem và thêm link. Người tạo sửa/xóa link của mình, admin quản lý mọi link. API kiểm quyền và version trong transaction.
+- Link hoạt động lưu ở MySQL và cập nhật qua Socket.IO sau commit. Drawer giữ nội dung nhập và báo xung đột khi bản ghi đã thay đổi. `c12-shared-links-v1` chỉ dùng để tra cứu ở hồ sơ trình duyệt cũ. Không tự nhập hoặc xóa khóa.
+- Chưa có màn hình khôi phục link đã xóa.
 
 ## 9. Nhân sự và tài khoản
 
@@ -205,6 +205,8 @@ Ma trận chi tiết tại [PERMISSIONS.md](PERMISSIONS.md). Quy tắc cốt lõ
 **Quy tắc đã chốt:** mọi quyền trên API phải được server kiểm tra từ JWT và dữ liệu DB; không nhận role/actor từ payload để ủy quyền. Catalog/Knowledge ghi chỉ dành admin. Dùng archive/deactivate thay xóa vật lý; giữ nguyên mọi quan hệ nghiệp vụ, lịch sử và FK. Archived record mặc định không dùng cho liên kết mới nhưng vẫn xem được trong lịch sử/chi tiết; admin có thể khôi phục. Backend đã có một phần các quy tắc này; endpoint coverage chưa được xem là đầy đủ cho tới khi hoàn tất OpenAPI/permission matrix và nghiệm thu, xem [API_CONTRACT.md](API_CONTRACT.md) và [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 ## 13. Dữ liệu, migrations và giới hạn
+
+Phiên đăng nhập hết hạn cố định sau 120 phút, cảnh báo trước 5 phút. Hết hạn hoặc đăng xuất đưa các tab của phiên về đăng nhập, dọn dữ liệu phiên C12 trong trình duyệt và giữ theme/màu chữ. Dữ liệu đã lưu qua API/MySQL giữ nguyên. Nếu trình duyệt đóng khi hết hạn, lần mở tiếp theo dọn dữ liệu còn lại.
 
 **Lịch sử prototype local:** `c12-workspace-v7`, `c12-local-session`, `demo-workspace.js`, `seedTaskDemo()` và `migrateResourceColumnsV7()` thuộc luồng demo cũ; không mô tả chúng là nguồn workspace/session của source hiện tại. Theme/palette vẫn lưu cục bộ. **Source full-stack hiện tại:** MySQL migration/bootstrap, JWT và Socket.IO đã có; DB bootstrap không seed mock business rows. Frontend không import workspace localStorage cũ. XLSX/Mammoth có phụ thuộc thư viện; thiếu thư viện phải được báo rõ. Một số luồng frontend legacy vẫn đi qua save adapter, và các hạn chế kiểm thử/API còn mở được theo dõi tại [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) và [bug-log.md](bug-log.md).
 

@@ -6,10 +6,12 @@ export function authRequired({ pool, config }) {
     try {
       const token = req.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
       const claims = token && verifyAccessToken(token, config.JWT_SECRET);
-      if (!claims) throw new AppError(401, 'AUTH_REQUIRED', 'Vui lòng đăng nhập lại.');
+      if (!claims?.sessionId) throw new AppError(401, 'AUTH_REQUIRED', 'Vui lòng đăng nhập lại.');
       const [rows] = await pool.execute(
         `SELECT id, username, display_name, email, role, status, must_change_password, person_id
-         FROM app_users WHERE id = ? AND archived_at IS NULL LIMIT 1`, [claims.userId]
+         FROM app_users WHERE id = ? AND archived_at IS NULL AND EXISTS (
+           SELECT 1 FROM refresh_tokens WHERE session_id = ? AND user_id = app_users.id AND revoked_at IS NULL AND expires_at > UTC_TIMESTAMP(3)
+         ) LIMIT 1`, [claims.userId, claims.sessionId]
       );
       const user = rows[0];
       if (!user || user.status !== 'active') throw new AppError(401, 'AUTH_REQUIRED', 'Tài khoản không còn hoạt động.');

@@ -80,6 +80,12 @@ Object.assign(openapi.paths, {
   '/resources/{id}/archive': { post: { tags: ['Resources'], summary: 'Lưu trữ resource', parameters: [pathId], responses: { 200: successResponse('Resource đã lưu trữ') } } },
   '/resources/private-columns': { post: { tags: ['Resources'], summary: 'Thêm cột riêng đồng thời cho các tài nguyên được chọn', responses: { 200: successResponse('Đã lưu cột riêng') } } },
   '/resources/{id}/restore': { post: { tags: ['Resources'], summary: 'Khôi phục resource', parameters: [pathId], responses: { 200: successResponse('Resource đã khôi phục') } } },
+  '/shared-links': {
+    get: { tags: ['Shared Links'], summary: 'Danh sách link đang hoạt động', responses: { 200: successResponse('Danh sách link') } },
+    post: { tags: ['Shared Links'], summary: 'Tạo link', responses: { 201: successResponse('Link mới'), 409: errorResponse, 422: errorResponse } }
+  },
+  '/shared-links/{id}': { patch: { tags: ['Shared Links'], summary: 'Sửa link của mình hoặc quyền admin', parameters: [pathId], responses: { 200: successResponse('Link đã cập nhật'), 409: errorResponse, 422: errorResponse } } },
+  '/shared-links/{id}/archive': { post: { tags: ['Shared Links'], summary: 'Ẩn link của mình hoặc quyền admin', parameters: [pathId], responses: { 200: successResponse('Link đã lưu trữ'), 409: errorResponse, 422: errorResponse } } },
   '/knowledge/{id}/history': { get: { tags: ['Knowledge'], summary: 'Lịch sử kiến thức', parameters: [pathId], responses: { 200: successResponse('Các phiên bản kiến thức') } } },
   '/knowledge/{id}/archive': { post: { tags: ['Knowledge'], summary: 'Lưu trữ kiến thức', parameters: [pathId], responses: { 200: successResponse('Kiến thức đã lưu trữ') } } },
   '/knowledge/{id}/restore': { post: { tags: ['Knowledge'], summary: 'Khôi phục kiến thức', parameters: [pathId], responses: { 200: successResponse('Kiến thức đã khôi phục') } } },
@@ -117,6 +123,9 @@ Object.assign(openapi.components.schemas, {
 });
 
 const bodySchemas = {
+  'POST /shared-links': 'SharedLinkInput',
+  'PATCH /shared-links/{id}': 'SharedLinkPatch',
+  'POST /shared-links/{id}/archive': 'SharedLinkArchive',
   'POST /auth/login': 'LoginInput', 'PUT /auth/password': 'PasswordChangeInput',
   'POST /organization/groups': 'GroupCreateInput', 'PATCH /organization/groups/{id}': 'GroupPatchInput',
   'POST /organization/people': 'PersonCreateInput', 'PATCH /organization/people/{id}': 'PersonPatchInput',
@@ -172,7 +181,7 @@ Object.assign(schemas, {
   HistoryDto: obj({ id: uuidSchema, entityType: str(), entityId: uuidSchema, action: str(), changes: ref('JsonValue'), snapshot: { ...ref('JsonValue'), nullable: true }, createdAt: str('date-time'), actorName: str() }, ['id', 'entityType', 'entityId', 'action', 'createdAt']),
   CommentDto: obj({ id: uuidSchema, taskId: uuidSchema, authorId: uuidSchema, authorName: str(), body: str(), createdAt: str('date-time') }, ['id', 'taskId', 'authorId', 'body']),
   NotificationDto: obj({ id: uuidSchema, type: str(), entityType: str(), entityId: uuidSchema, message: str(), readAt: { ...str('date-time'), nullable: true }, createdAt: str('date-time') }, ['id', 'type', 'message', 'createdAt']),
-  LoginResultData: obj({ user: ref('UserDto'), accessToken: str(), expiresIn: int, csrfToken: str() }, ['user', 'accessToken', 'expiresIn', 'csrfToken']),
+  LoginResultData: obj({ user: ref('UserDto'), accessToken: str(), expiresIn: int, csrfToken: str(), sessionId: uuidSchema, sessionExpiresAt: str('date-time') }, ['user', 'accessToken', 'expiresIn', 'csrfToken', 'sessionId', 'sessionExpiresAt']),
   IdResultData: obj({ id: uuidSchema, updated: bool, archived: bool, status: str(), personId: { ...uuidSchema, nullable: true }, version: int }, ['id']),
   GroupMutationData: obj({ id: uuidSchema, name: str(), code: str(), groupType: str(), leadPersonId: { ...uuidSchema, nullable: true }, memberCount: int, version: int, archived: bool }, ['id']),
   PersonMutationData: obj({ id: uuidSchema, name: str(), positionTitle: { ...str(), nullable: true }, graphLevel: { ...str(), nullable: true }, personnelType: { ...str(), nullable: true }, email: { ...str(), nullable: true }, phone: { ...str(), nullable: true }, note: { ...str(), nullable: true }, groupId: { ...uuidSchema, nullable: true }, version: int, archived: bool }, ['id']),
@@ -219,6 +228,10 @@ for (const [name, data] of Object.entries({
 }
 
 const responseNames = {
+  'GET /shared-links': 'SharedLinkList',
+  'POST /shared-links': 'SharedLinkResponse',
+  'PATCH /shared-links/{id}': 'SharedLinkResponse',
+  'POST /shared-links/{id}/archive': 'SharedLinkResponse',
   'PATCH /resources/{id}/actual-allocations/{documentId}': 'ActualAllocationResponse',
   'POST /resources/private-columns':'PrivateResourceColumnResponse',
   'GET /auth/me':'CurrentUserResponse','POST /auth/login':'LoginResponse','POST /auth/refresh':'RefreshResponse','POST /auth/logout':'LogoutResponse','PUT /auth/password':'PasswordChangeResponse',
@@ -233,13 +246,21 @@ const responseNames = {
 
 const allocationCells = { type: 'object', additionalProperties: { oneOf: [{ type: 'number', minimum: 0 }, str()] } };
 schemas.ActualAllocationRow = obj({ original: allocationCells, actual: allocationCells, remaining: allocationCells }, ['original', 'actual', 'remaining']);
-const sourceAllocationRow = obj({ sourceKey: { type: 'string', pattern: '^(shared|private):[0-9]+$' }, actual: allocationCells, remaining: allocationCells }, ['sourceKey', 'actual', 'remaining']);
+const sourceAllocationRow = obj({ sourceKey: { type: 'string', pattern: '^(shared|private):[0-9]+$' }, rowId: uuidSchema, actual: allocationCells, remaining: allocationCells }, ['sourceKey', 'actual', 'remaining']);
 const allocationRows = { ...arr(sourceAllocationRow), maxItems: 1000 };
 schemas.ActualAllocationInput = obj({ version: int, schemaVersion: int, rows: allocationRows }, ['version', 'schemaVersion', 'rows']);
 schemas.ActualAllocationResponse = obj({ id: uuidSchema, documentId: uuidSchema, version: int, rows: allocationRows }, ['id', 'documentId', 'version', 'rows']);
 schemas.AppendixColumnsInput.properties.numericColumns = arr(str());
 schemas.AppendixDto.properties.numericColumns = arr(str());
 schemas.AppendixDto.properties.actualRows = arr({ oneOf: [ref('ActualAllocationRow'), sourceAllocationRow] });
+schemas.AppendixDto.properties.rowIds = { type: 'object', additionalProperties: uuidSchema };
+const linkFields = { title: { type: 'string', maxLength: 160 }, url: { type: 'string', maxLength: 2048 }, description: { type: 'string', maxLength: 1000 } };
+schemas.SharedLinkInput = obj(linkFields, ['title', 'url']);
+schemas.SharedLinkPatch = obj({ ...linkFields, version: int }, ['title', 'url', 'version']);
+schemas.SharedLinkArchive = obj({ version: int }, ['version']);
+schemas.SharedLinkDto = obj({ ...linkFields, id: uuidSchema, createdBy: uuidSchema, createdAt: str('date-time'), updatedAt: str('date-time'), archivedAt: str('date-time', true), version: int });
+envelope('SharedLinkResponse', ref('SharedLinkDto'));
+envelope('SharedLinkList', arr(ref('SharedLinkDto')), { page: obj({ total: int, limit: int, offset: int }) });
 
 for (const [path, operations] of Object.entries(openapi.paths)) for (const [method, operation] of Object.entries(operations)) {
   const key = `${method.toUpperCase()} ${path}`;
@@ -305,6 +326,7 @@ openapi.paths['/resources/{id}'].patch.requestBody = jsonBody(ref('ResourcePatch
 const parameter = (name, description, schema) => ({ name, in: 'query', description, required: false, schema });
 const pagingParams = [parameter('limit', 'Số bản ghi tối đa trả về.', { type: 'integer', minimum: 1, maximum: 200, default: 50 }), parameter('offset', 'Vị trí bắt đầu, tính từ 0.', { type: 'integer', minimum: 0, default: 0 })];
 const queryDefinitions = {
+  '/shared-links': [parameter('q', 'Tìm theo tiêu đề, URL hoặc mô tả.', { type: 'string', maxLength: 180 }), ...pagingParams],
   '/organization/people': [parameter('q', 'Tìm theo tên, email hoặc thông tin nhân sự.', { type: 'string', maxLength: 180 })],
   '/documents': [parameter('q', 'Tìm số, trích yếu hoặc cơ quan ban hành.', { type: 'string', maxLength: 180 }), parameter('type', 'Lọc theo loại văn bản.', ref('DocumentType')), ...pagingParams],
   '/tasks': [parameter('q', 'Tìm tiêu đề, mã task hoặc ngày.', { type: 'string', maxLength: 180 }), parameter('aggregateStatus', 'Trạng thái tổng hợp.', { type: 'string', enum: ['all', 'processing', 'done', 'late'] }), parameter('managementGroupId', 'Một hoặc nhiều UUID nhóm, phân cách bằng dấu phẩy.', { type: 'string', maxLength: 4000 }), parameter('documentId', 'Một hoặc nhiều UUID văn bản, phân cách bằng dấu phẩy.', { type: 'string', maxLength: 4000 }), parameter('taskType', 'Một hoặc nhiều loại task, phân cách bằng dấu phẩy.', { type: 'string', maxLength: 100 }), parameter('workflowStatus', 'Một hoặc nhiều trạng thái workflow, phân cách bằng dấu phẩy.', { type: 'string', maxLength: 100 }), parameter('startFrom', 'Ngày bắt đầu từ (ISO date/datetime).', { type: 'string' }), parameter('endTo', 'Hạn đến ngày (ISO date/datetime).', { type: 'string' }), ...pagingParams],
@@ -318,6 +340,10 @@ const queryDefinitions = {
 for (const [path, methods] of Object.entries(openapi.paths)) for (const [method, operation] of Object.entries(methods)) {
   const isPublicCookieOrRegistration = (path === '/auth/login' || path === '/auth/refresh' || path === '/auth/logout' || (path === '/registrations' && method === 'post'));
   if (isPublicCookieOrRegistration) operation.security = [];
+  if (path.startsWith('/shared-links')) {
+    operation['x-authorization'] = 'Active authenticated user. Updates and archival require link owner or admin.';
+    operation['x-data-policy'] = 'Archived links excluded from listing. Writes use optimistic versions, revision and post-commit outbox.';
+  }
   if (path === '/auth/login') operation['x-authorization'] = 'Public endpoint; applies login rate limiting. Returns short-lived access JWT and sets HttpOnly refresh/CSRF cookies.';
   if (path === '/auth/refresh' || path === '/auth/logout') {
     operation['x-authorization'] = 'Refresh cookie plus matching CSRF cookie/header required; refresh token is rotated or revoked server-side.';
@@ -371,6 +397,7 @@ for (const [route, operations] of Object.entries(openapi.paths)) {
     operation.responses['422'] ||= errorResponse;
     operation.responses['403'] ||= errorResponse;
     operation.responses['404'] ||= errorResponse;
+    operation.responses['503'] ||= errorResponse;
     operation['x-authorization'] ||= 'Bearer JWT; role and actor are derived from the authenticated session.';
     operation['x-data-policy'] ||= 'Server-side authorization is enforced before returning or mutating domain data.';
   }

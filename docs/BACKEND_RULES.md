@@ -44,6 +44,7 @@ Tên thư mục/module là mục tiêu; trước khi tạo phải đối chiếu
 - Mật khẩu khởi tạo admin đặt trong Docker secret dạng file cục bộ, không commit vào Git; tác vụ bootstrap cần nó. Secret không nằm trong image, migration SQL dạng plaintext hay log.
 - Bootstrap hash password bằng Argon2id (ưu tiên) hoặc bcrypt với cost phù hợp; chỉ ghi password hash vào `users`. Buộc admin đổi mật khẩu mặc định ở lần đăng nhập đầu.
 - Bootstrap admin chạy đúng một lần qua versioned migration/initializer và bảng ledger. Khi admin đã tạo, startup, build, redeploy hoặc migration khác không tạo lại, reset hay đổi password của admin.
+- Phiên đăng nhập có hạn cố định 120 phút. Refresh rotation giữ deadline và định danh phiên. Access JWT tối đa 15 phút và bị cắt theo deadline. API và Socket.IO kiểm phiên còn hiệu lực; các mốc lưu UTC.
 - Không ghi access/refresh token, mật khẩu, secret, nội dung file, SQL có dữ liệu cá nhân vào log. Dùng request ID và structured logging; thông tin chi tiết DB chỉ ở log nội bộ đã lọc.
 - Secret file và `.env` có quyền đọc tối thiểu. Không đưa chúng vào Docker build context/image.
 
@@ -55,7 +56,7 @@ Tên thư mục/module là mục tiêu; trước khi tạo phải đối chiếu
 - Các thay đổi destructive cần migration có phê duyệt, bước kiểm tra điều kiện và kế hoạch rollback/restore riêng; không gộp vào Compose startup.
 - Lần cài mới: bảng người dùng có duy nhất tài khoản `admin`; bảng nghiệp vụ (task, resource, documents, people, groups, knowledge, notifications, revisions, file metadata) rỗng. Không seed nhóm, người, task, resource, văn bản hoặc knowledge giả. Enum/loại văn bản chuẩn có thể là constant được version-control trong code.
 - Cho phép các bảng kỹ thuật có metadata bắt buộc: `schema_migrations`, outbox nếu chưa xử lý, refresh token chỉ sau đăng nhập; đây không phải dữ liệu nghiệp vụ mock.
-- Theo Q21/Q23, thao tác dọn một lần chỉ nhắm schema `c12_internalapp`, xóa dữ liệu nghiệp vụ/mock cũ trong schema đó rồi khởi tạo schema rỗng và admin. Không xóa schema khác hoặc toàn bộ MySQL volume. Thao tác này không chạy trong `docker compose up`; không cần backup theo quyết định người dùng. Sau thao tác khởi tạo, mọi lần deploy thông thường phải bảo toàn dữ liệu.
+- Quyết định hiện hành yêu cầu bảo toàn mọi dữ liệu đã lưu trong các bảng và password hash admin khi nâng cấp. Giữ database và volume đang dùng. Quyết định dọn mock ở giai đoạn khởi tạo đã kết thúc. Bootstrap chỉ áp dụng cho database mới.
 
 ## 4. Model quan hệ và lưu trữ linh hoạt
 

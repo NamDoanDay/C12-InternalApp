@@ -21,14 +21,15 @@ function allocationViewTabs() {
 
 function allocationSourceRows(record, documentId) {
   const appendix = record.documentAppendices[documentId];
-  const allocations = new Map((appendix.actualRows || []).filter(row => row.sourceKey).map(row => [row.sourceKey, row]));
+  const allocations = new Map((appendix.actualRows || []).filter(row => row.rowId).map(row => [row.rowId, row]));
   return resourceDisplayRowsV7(record, [documentId]).map(({ kind, i, data }) => {
     const sourceKey = `${kind}:${i}`;
+    const rowId = appendix.rowIds?.[sourceKey];
     return {
-      sourceKey, kind, index: i, agency: data?.agency || record.agency, system: data?.system || record.system,
+      sourceKey, rowId, kind, index: i, agency: data?.agency || record.agency, system: data?.system || record.system,
       original: kind === 'private' ? data : appendix.rows?.[i] || {},
-      actual: allocations.get(sourceKey)?.actual || {},
-      remaining: allocations.get(sourceKey)?.remaining || {}
+      actual: allocations.get(rowId)?.actual || {},
+      remaining: allocations.get(rowId)?.remaining || {}
     };
   });
 }
@@ -110,7 +111,11 @@ function allocationDisplayedValue(row, kind, name) {
 }
 
 function allocationLegacyRows(records, documentId) {
-  const legacy = records.flatMap(record => (record.documentAppendices[documentId].actualRows || []).filter(row => !row.sourceKey).map(row => ({ record, row })));
+  const legacy = records.flatMap(record => {
+    const appendix = record.documentAppendices[documentId];
+    const current = new Set(Object.values(appendix.rowIds || {}));
+    return (appendix.actualRows || []).filter(row => !row.rowId || !current.has(row.rowId)).map(row => ({ record, row }));
+  });
   if (!legacy.length) return '';
   const labels = ['Số gốc demo', 'Đã cấp thực tế', 'Còn lại'];
   return `<details class="allocation-legacy"><summary>Dữ liệu demo chưa ghép hàng (${legacy.length})</summary>
@@ -162,6 +167,7 @@ async function saveActualAllocation(record, documentId, rows) {
   const allowed = new Set(appendix.columns);
   const payload = rows.map(row => ({
     sourceKey: row.sourceKey,
+    rowId: row.rowId,
     actual: Object.fromEntries(Object.entries(row.actual).filter(([name]) => allowed.has(name))),
     remaining: Object.fromEntries(Object.entries(row.remaining).filter(([name]) => allowed.has(name)))
   }));
@@ -203,7 +209,7 @@ function openAllocationCell(recordId, kind, sourceKey, name) {
             registeredDocumentIds: (latest.registeredDocuments || []).map(doc => doc.id),
             documentAppendices: Object.fromEntries(Object.entries(latest.appendices).map(([id, app]) => [id, { ...app, rows: app.sharedRows }]))
           };
-          const latestRow = allocationSourceRows(fresh, documentId).find(item => item.sourceKey === sourceKey);
+          const latestRow = allocationSourceRows(fresh, documentId).find(item => !initial.rowId ? item.sourceKey === sourceKey : item.sourceKey === sourceKey && item.rowId === initial.rowId);
           if (!latestRow) throw error;
           const notice = form.querySelector('[data-allocation-conflict]');
           const serverValue = allocationDisplayedValue(latestRow, kind, name);

@@ -146,10 +146,13 @@ const GRADIENTS=[
   'linear-gradient(135deg,#134e4a,#064e3b)'
 ];
 const BACKGROUNDS=[
-  ['Cloud Datacenter','https://images.unsplash.com/photo-1558494949-ef010cbdcc31?auto=format&fit=crop&w=1600&q=80'],
-  ['Modern Office','https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1600&q=80'],
-  ['Mountain Sunrise','https://images.unsplash.com/photo-1506905925346-21bda4d32df4?auto=format&fit=crop&w=1600&q=80'],
-  ['Cyber Security Network','https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=1600&q=80']
+  ['Ảnh nền Pinterest 1','https://i.pinimg.com/1200x/1d/fb/66/1dfb66e9c359a2b23552f0b6127e663f.jpg'],
+  ['Ảnh nền Pinterest 2','https://i.pinimg.com/736x/c8/c3/c6/c8c3c690edca3f4340058e79a1f47ac7.jpg'],
+  ['Ảnh nền Pinterest 3','https://i.pinimg.com/1200x/45/c5/a8/45c5a8822181a6571f52508a47b32356.jpg'],
+  ['Ảnh nền Pinterest 4','https://i.pinimg.com/736x/b3/77/40/b37740aa0cb341e1b0848cc0f2dc092b.jpg'],
+  ['Ảnh nền Pinterest 5','https://i.pinimg.com/1200x/0e/00/24/0e0024a10e179bd0b599c73e27758771.jpg'],
+  ['Ảnh nền Pinterest 6','https://i.pinimg.com/1200x/57/6c/b4/576cb4d3a596e57c91d8d469707a30f8.jpg'],
+  ['Ảnh nền Pinterest 7','https://i.pinimg.com/736x/1a/fc/df/1afcdf9c2f5a0e392f6ef062f845f922.jpg']
 ];
 
 // =========================================================

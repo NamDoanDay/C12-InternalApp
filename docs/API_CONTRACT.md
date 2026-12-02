@@ -47,6 +47,8 @@ DB constraint/transaction errors được ánh xạ sang code an toàn (`DATABAS
 
 ## 3. Xác thực và phiên
 
+Login và refresh trả `sessionId` và `sessionExpiresAt` (UTC). Phiên hết hạn cố định sau 120 phút tính từ đăng nhập; rotation giữ nguyên ID và deadline. Access JWT tối đa 15 phút và không vượt deadline. Đăng xuất thu hồi cả chuỗi refresh của phiên. Phiên tạo trước migration 010 cần đăng nhập lại.
+
 | Method | Route | Ý nghĩa/quyền |
 |---|---|---|
 | POST | `/auth/login` | Username/email + password; chỉ active/approved account |
@@ -99,7 +101,7 @@ Các request/response chính mang `{ version }`; chi tiết field bắt buộc l
 
 ### Resources, dynamic appendix và Excel
 
-Demo cấp phát thực tế dùng `PATCH /resources/{id}/actual-allocations/{documentId}` với `version`, `schemaVersion`, và `rows` gồm `sourceKey` dạng `shared:<index>` hoặc `private:<index>`, `actual` và `remaining`. Hàng nguồn dùng vị trí trong mỗi tập hàng của phụ lục, các thao tác thêm hàng hiện hành nối vào cuối tập. API trả 409 nếu phiên bản cũ. GET Resource giữ cả bản ghi demo chưa có khóa ở `appendices[documentId].actualRows`. Ghi số thực tế không đổi phụ lục. Sửa ô nguồn trong cả hai tab dùng API phụ lục hiện hành. Thay đổi thành công phát `resource.updated` qua outbox.
+Cấp phát thực tế dùng `PATCH /resources/{id}/actual-allocations/{documentId}` với `version`, `schemaVersion`, và `rows` gồm `sourceKey` dạng `shared:<index>` hoặc `private:<index>`, `rowId` nếu đã có, `actual` và `remaining`. API trả UUID trong mỗi dòng đã ghi và công bố ánh xạ vị trí sang UUID ở `appendices[documentId].rowIds`. Khi ghi UUID sai vị trí hoặc sai phạm vi, API trả 409. Hàng thêm mới theo luồng hiện hành nối cuối tập, UUID được tạo khi ghi cấp phát lần đầu nếu chưa có. GET giữ dòng demo chưa ghép. Ghi số thực tế không đổi phụ lục nguồn. Thay đổi thành công phát `resource.updated` qua outbox.
 
 | Method | Route | Ý nghĩa |
 |---|---|---|
@@ -134,6 +136,12 @@ Appendix payload có `columns`, `sharedRows`, `privateRows`; schema giới hạn
 | POST | `/notifications/read` | Đánh dấu `notificationIds` hoặc toàn bộ thông báo hiện tại (`all: true`) đã đọc |
 
 Tạo Resource có thể nhận `createTask: true` cùng payload task; Resource, Task, link tài liệu/file, revision, thông báo assignee và outbox được ghi trong một transaction. Khi false hoặc thiếu, task không được tạo. File chưa gắn vào entity chỉ tải được bởi uploader/admin; file đã liên kết được tải theo quyền của entity.
+
+### Lưu trữ link
+
+- `GET /shared-links?q=&limit=&offset=` trả `{data, page}`, link đang hoạt động theo thời điểm tạo giảm dần.
+- `POST /shared-links` nhận title, URL HTTP(S) và description tùy chọn. `PATCH /shared-links/{id}` nhận thêm version; `POST /shared-links/{id}/archive` nhận version. URL được chuẩn hóa, phân biệt hoa thường ở path/query. Trùng URL đang hoạt động trả `409 DUPLICATE_URL`; phiên bản cũ trả `409 STALE_VERSION`, kèm bản hiện tại.
+- Mọi tài khoản đang hoạt động hoàn thành đổi mật khẩu có quyền đọc/thêm. Chủ sở hữu hoặc admin có quyền sửa/archive. Sau commit outbox phát `shared-link.created`, `shared-link.updated`, `shared-link.archived`; payload chỉ có ID, envelope chứa event ID và version. Client tải lại danh sách qua API khi nhận sự kiện hoặc reconnect.
 
 ### Search và export
 

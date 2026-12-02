@@ -13,7 +13,7 @@ Cập nhật 29/11/2026. SPA vanilla đọc và ghi dữ liệu nghiệp vụ ch
 
 ## State, auth và API sync
 
-**Lưu trữ link** hiện dùng localStorage riêng ở khóa `c12-shared-links-v1` và sự kiện `storage` để cập nhật danh sách giữa các tab cùng origin. Phiên đăng nhập và dữ liệu nghiệp vụ qua API tiếp tục theo luồng hiện hành.
+**Lưu trữ link** dùng REST/MySQL và Socket.IO outbox. Khóa localStorage cũ `c12-shared-links-v1` được giữ để tra cứu. Workspace nhận danh sách link khi tải hoặc refresh từ sự kiện.
 
 - Cơ sở dữ liệu là nguồn dữ liệu nghiệp vụ; frontend không nhập dữ liệu localStorage cũ. `loadWorkspace()` lấy dữ liệu qua API sau đăng nhập. Ghi trực tiếp dùng endpoint domain; các màn legacy gọi save adapter so sánh state và gửi CRUD/archive qua API. Adapter hiện chưa thay thế được endpoint chuyên biệt cho mọi quan hệ và tệp.
 - Access JWT chỉ giữ trong memory; refresh cookie HttpOnly có CSRF token. Không đưa token hay dữ liệu nghiệp vụ vào localStorage. Theme settings vẫn cục bộ.

@@ -3,9 +3,6 @@ const repairBaseBind = bindWorkspace;
 bindWorkspace = function () {
   repairBaseBind();
   if (page === 'personnel' || page === 'accounts') {
-    let tabs = document.querySelector('.page-heading-extra .personnel-tabs');
-    tabs?.querySelectorAll('[data-action]').forEach(b => b.setAttribute('aria-current',
-      (page === 'accounts' && b.dataset.action === 'go-accounts' || page === 'personnel' && b.dataset.action === 'go-personnel') ? 'page' : 'false'));
     let nav = document.querySelector('.sidebar [data-page=personnel]');
     if (nav) { nav.classList.add('active'); nav.setAttribute('aria-current', 'page') }
   }
@@ -29,15 +26,17 @@ knowledgeView = function () {
         <button class="btn" id="clearKnowledgeFilters">Xóa bộ lọc</button>
       </div>
       <div class="knowledge-grid">
-        ${list.map(k => `<article class="surface knowledge-card">
-          <span class="chip active">${esc(k.type)}</span>
-          <strong class="knowledge-number">Số: ${esc(k.no || 'Chưa cập nhật')}</strong>
-          <h3>${esc(k.title)}</h3><p class="muted">${esc(k.summary)}</p>
-          <div class="knowledge-meta">
-            <span>Cấp ban hành: <strong>${esc(k.level || 'Chưa cập nhật')}</strong></span>
-            <span>Cơ quan ban hành: <strong>${esc(k.agency || 'Chưa cập nhật')}</strong></span>
-            <span>Ngày ban hành: ${k.date ? day(k.date) : '—'} · Ngày hiệu lực: ${k.effectiveDate ? day(k.effectiveDate) : '—'}</span>
-          </div>
+        ${list.map(k => `<article class="surface knowledge-card knowledge-card-document">
+          <div class="knowledge-document-header"><span>${icon('file')}${esc(k.type || 'Chưa phân loại')}</span></div>
+          <strong class="knowledge-number">${icon('checkCircle')} Số: ${esc(k.no || 'Chưa cập nhật')}</strong>
+          <div class="knowledge-document-title"><span>${icon('book')}</span><h3>${esc(k.title)}</h3></div>
+          ${k.summary ? `<p class="knowledge-document-summary">${icon('file')}<span>${esc(k.summary)}</span></p>` : ''}
+          <dl class="knowledge-document-meta">
+            <div><dt>${icon('users')} Cấp ban hành</dt><dd>${esc(k.level || 'Chưa cập nhật')}</dd></div>
+            <div><dt>${icon('home')} Cơ quan ban hành</dt><dd>${esc(k.agency || 'Chưa cập nhật')}</dd></div>
+            <div><dt>${icon('clock')} Ngày ban hành</dt><dd>${k.date ? day(k.date) : '—'}</dd></div>
+            <div><dt>${icon('clock')} Ngày hiệu lực</dt><dd>${k.effectiveDate ? day(k.effectiveDate) : '—'}</dd></div>
+          </dl>
           <div class="knowledge-links">${[['Xem toàn văn', 'file'], ['Thuộc tính', 'settings'], ['Văn bản liên quan', 'book'], ['File đính kèm', 'folder']].map(([label, i]) => `<button class="btn text knowledge-action-link" data-knowledge="${k.id}" data-knowledge-section="${label}">${icon(i)}${label}</button>`).join('')}</div>
         </article>`).join('') || '<div class="empty surface">Không có kiến thức phù hợp.</div>'}
       </div>

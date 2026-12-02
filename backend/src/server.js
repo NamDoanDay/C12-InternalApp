@@ -15,6 +15,7 @@ try {
   const app = createApp({ pool, config });
   server = createServer(app);
   realtime = attachRealtime(server, { pool, config });
+  app.locals.disconnectLoginSession = id => realtime.io.in(`login-session:${id}`).disconnectSockets(true);
   server.listen(config.API_PORT, '0.0.0.0', () => {
     console.log(JSON.stringify({ level: 'info', event: 'server.ready', port: config.API_PORT }));
   });

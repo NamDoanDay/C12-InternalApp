@@ -5,7 +5,7 @@ async function openPage(page, name) {
   if (await navigation.getAttribute('aria-expanded') === 'false') await navigation.click();
   const link = page.locator(`.sidebar [data-page="${name}"]`);
   if (!(await link.count())) {
-    const group = name === 'knowledge' || name === 'org' ? 'team' : 'resource';
+    const group = ['knowledge', 'org', 'shared-links'].includes(name) ? 'team' : 'resource';
     const toggle = page.locator(`.sidebar [data-group="${group}"]`);
     if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
   }
@@ -623,10 +623,42 @@ test('admin onboarding, linked workspaces, history, and UI states', async ({ pag
     const after = (await readResource()).appendices[created.documentId];
     expect(after.sharedRows).toEqual(before.sharedRows);
     expect(after.actualRows[0].actual['RAM (GB)']).toBe(110);
+    const remaining = page.getByRole('region', { name: 'Tài nguyên còn lại', exact: true });
+    await expect(remaining.getByRole('button', { name: 'Sửa RAM (GB) hàng 1', exact: true })).toHaveCount(0);
+    await original.getByRole('button', { name: 'Sửa License hàng 1', exact: true }).click();
+    await page.getByRole('dialog').locator('input[name="value"]').fill('License theo công văn');
+    await page.getByRole('dialog').locator('#saveForm').click();
+    await expect(remaining.getByText('License theo công văn', { exact: true })).toBeVisible();
+    await remaining.getByRole('button', { name: 'Sửa License hàng 1', exact: true }).click();
+    const note = page.getByRole('dialog', { name: 'Sửa License' });
+    await note.locator('input[name="value"]').fill('License đối chiếu');
+    await page.evaluate(async ({ resourceId, documentId }) => {
+      const latest = await C12Api.get(`/resources/${resourceId}`);
+      const appendix = latest.appendices[documentId];
+      const row = appendix.actualRows.find(item => item.sourceKey === 'shared:0');
+      await C12Api.patch(`/resources/${resourceId}/actual-allocations/${documentId}`, {
+        version: latest.version, schemaVersion: appendix.schemaVersion,
+        rows: [{ ...row, remaining: { License: 'Bản sửa từ phiên khác' } }]
+      });
+    }, { resourceId: resource.id, documentId: created.documentId });
+    await note.locator('#saveForm').click();
+    await expect(note.locator('#formError')).toContainText('STALE_VERSION');
+    await expect(note.locator('input[name="value"]')).toHaveValue('License đối chiếu');
+    await expect(note.locator('[data-allocation-conflict]')).toContainText('Bản sửa từ phiên khác');
+    await note.locator('#saveForm').click();
+    await expect(observed.getByText('License đối chiếu', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Thêm hàng', exact: true }).click();
     await page.getByRole('button', { name: 'Thêm hàng chung', exact: true }).click();
     await page.getByRole('dialog').locator('#saveForm').click();
     await expect(observed.locator('tbody tr')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Thêm hàng', exact: true }).click();
+    await page.getByRole('button', { name: 'Thêm hàng riêng', exact: true }).click();
+    const privateRow = page.getByRole('dialog', { name: 'Thêm hàng riêng' });
+    await privateRow.locator('input[name="unit"]').fill(unitName);
+    await privateRow.locator('input[name="agency"]').fill('Cơ quan riêng QA');
+    await privateRow.locator('input[name="system"]').fill('Hệ thống riêng QA');
+    await privateRow.locator('#saveForm').click();
+    await expect(observed.locator('tbody tr')).toHaveCount(3);
 
     const columnName = `Dung lượng QA ${runId} (GB)`;
     await page.getByRole('button', { name: 'Thêm cột', exact: true }).click();
@@ -639,13 +671,66 @@ test('admin onboarding, linked workspaces, history, and UI states', async ({ pag
     await expect(page.locator('.resource-v7-table th').filter({ hasText: columnName })).toHaveCount(1);
     const shared = (await readResource()).appendices[created.documentId];
     expect(shared.numericColumns).toContain(columnName);
-    expect(shared.sharedRows[0]).toEqual(before.sharedRows[0]);
+    expect(shared.sharedRows[0]['RAM (GB)']).toBe(before.sharedRows[0]['RAM (GB)']);
     expect(shared.sharedHardwareRowCount).toBe(2);
+  });
+
+  await test.step('Shared link form integrates with API and realtime', async () => {
+    const observer = notificationContext.pages()[0];
+    await openPage(page, 'shared-links');
+    await openPage(observer, 'shared-links');
+    const title = `Link E2E ${runId}`;
+    await page.getByRole('button', { name: 'Thêm mới link' }).click();
+    const form = page.getByRole('dialog', { name: 'Thêm mới link' });
+    await form.locator('input[name="title"]').fill(title);
+    await form.locator('input[name="url"]').fill('example.test/path');
+    await form.locator('textarea[name="description"]').fill('Ghi chú QA');
+    await form.locator('#saveForm').click();
+    const remote = observer.getByRole('row').filter({ hasText: title });
+    await expect(remote).toBeVisible();
+    await expect(remote.getByRole('link')).toHaveAttribute('href', 'https://example.test/path');
+    await expect(remote.getByRole('link')).toHaveAttribute('target', '_blank');
+    await expect(remote.getByRole('button', { name: /Sửa link/ })).toHaveCount(0);
+    await observer.getByRole('searchbox').fill('no-result-test');
+    await expect(remote).toHaveCount(0);
+    await observer.getByRole('searchbox').fill('Ghi chú QA');
+    await expect(remote).toBeVisible();
+
+    await page.getByRole('button', { name: `Sửa link ${title}` }).click();
+    const edit = page.getByRole('dialog', { name: 'Sửa link' });
+    await edit.locator('input[name="title"]').fill('Draft kept');
+    await page.evaluate(async title => {
+      const item = (await C12Api.all('/shared-links')).find(link => link.title === title);
+      await C12Api.patch(`/shared-links/${item.id}`, { title: 'Bản ngoài form', url: item.url, description: item.description, version: item.version });
+    }, title);
+    await edit.locator('#saveForm').click();
+    await expect(edit.locator('#formError')).toContainText('STALE_VERSION');
+    await expect(edit.locator('input[name="title"]')).toHaveValue('Draft kept');
+    await expect(edit.locator('[data-shared-link-conflict]')).toContainText('Bản ngoài form');
+    await edit.locator('#saveForm').click();
+    await expect(observer.getByRole('row').filter({ hasText: 'Draft kept' })).toBeVisible();
+    await page.getByRole('button', { name: 'Xóa link Draft kept' }).click();
+    await page.getByRole('dialog', { name: 'Xóa link' }).locator('#saveForm').click();
+    await expect(observer.getByRole('row').filter({ hasText: 'Draft kept' })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Thêm mới link' }).click();
+    const unavailable = page.getByRole('dialog', { name: 'Thêm mới link' });
+    await unavailable.locator('input[name="title"]').fill('Draft DB error');
+    await unavailable.locator('input[name="url"]').fill('https://example.test/db');
+    await page.route('**/api/v1/shared-links', route => route.request().method() === 'POST' ? route.fulfill({
+      status: 503, json: { error: { scope: 'Database', code: 'DATABASE_UNAVAILABLE', message: 'QA unavailable', requestId: 'qa-shared-links-db' } }
+    }) : route.continue());
+    await unavailable.locator('#saveForm').click();
+    await expect(unavailable.locator('#formError')).toContainText('Database · DATABASE_UNAVAILABLE');
+    await expect(unavailable.locator('#formError')).toContainText('qa-shared-links-db');
+    await expect(unavailable.locator('input[name="title"]')).toHaveValue('Draft DB error');
+    await page.unroute('**/api/v1/shared-links');
+    await unavailable.getByRole('button', { name: 'Hủy' }).click();
   });
 
   await test.step('Core views fit the viewport in LIGHT and DARK', async () => {
     const themeToggle = page.getByRole('button', { name: 'Chuyển chế độ sáng / tối' });
-    const coreViews = ['home', 'stats', 'tasks', 'resources', 'catalog', 'knowledge', 'org', 'personnel'];
+    const coreViews = ['home', 'stats', 'tasks', 'resources', 'actual-allocations', 'catalog', 'knowledge', 'org', 'personnel', 'shared-links'];
     for (const dark of [true, false]) {
       await page.setViewportSize({ width: 1280, height: 900 });
       await themeToggle.click();
@@ -653,7 +738,8 @@ test('admin onboarding, linked workspaces, history, and UI states', async ({ pag
       for (const width of [1280, 768, 390]) {
         await page.setViewportSize({ width, height: 900 });
         for (const view of coreViews) {
-          await openPage(page, view);
+          await openPage(page, view === 'actual-allocations' ? 'resources' : view);
+          if (view === 'actual-allocations') await page.getByRole('navigation', { name: 'Chế độ cấp phát' }).getByRole('button', { name: 'Cấp phát thực tế' }).click();
           await expect(page.locator('#main')).toBeVisible();
           const widths = await page.evaluate(() => ({ viewport: innerWidth, document: document.documentElement.scrollWidth }));
           expect(widths.document, `${view} • ${dark ? 'DARK' : 'LIGHT'} • ${width}px`).toBeLessThanOrEqual(widths.viewport + 1);
@@ -779,7 +865,7 @@ test('admin onboarding, linked workspaces, history, and UI states', async ({ pag
     await expect(page.locator('#main')).toContainText(systemName);
   });
 
-  await test.step('Revoked user session reports expiry and preserves an open document draft', async () => {
+  await test.step('Revoked session clears its draft and returns to login', async () => {
     const username = `qa_${runId.slice(0, 12)}`;
     const account = await page.evaluate(async username => {
       const person = await C12Api.post('/organization/people', { name: 'QA session expiry' });
@@ -816,13 +902,41 @@ test('admin onboarding, linked workspaces, history, and UI states', async ({ pag
 
       await page.evaluate(async id => C12Api.post(`/admin/users/${encodeURIComponent(id)}/archive`, {}), account.id);
       await form.locator('#saveForm').click();
-      await expect(form.locator('#formError')).toContainText('AUTH_REQUIRED');
-      await expect(form.locator('input[name="no"]')).toHaveValue(draftNumber);
-      await expect(form.locator('textarea[name="summary"]')).toHaveValue('Bản nháp cần giữ lại sau khi phiên bị thu hồi');
+      await expect(userPage.locator('#authForm')).toBeVisible();
+      await expect(form).toHaveCount(0);
       await expect.poll(() => userPage.evaluate(() => C12Api.authenticated)).toBe(false);
     } finally {
       await userContext.close();
     }
+  });
+
+  await test.step('Session deadline warns and clears C12 session data across tabs, retaining theme', async () => {
+    const second = await page.context().newPage();
+    try {
+      await second.goto('/');
+      await expect(second.locator('.sidebar')).toBeVisible();
+      const deadline = await page.evaluate(() => {
+        localStorage.setItem('c12-shared-links-v1', '[]');
+        localStorage.setItem('c12-text-palette', 'auto');
+        localStorage.setItem('qa-unrelated', 'keep');
+        sessionStorage.setItem('c12-test-draft', 'clear');
+        return JSON.parse(localStorage.getItem('c12-login-session')).deadline;
+      });
+      await second.evaluate(() => sessionStorage.setItem('c12-test-draft', 'clear'));
+      await page.clock.install({ time: new Date(deadline - 301000) });
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await page.clock.runFor(2000);
+      await expect(page.locator('#toast')).toContainText('còn tối đa 5 phút');
+      await page.clock.fastForward(300000);
+      for (const tab of [page, second]) {
+        await expect(tab.locator('#authForm')).toBeVisible();
+        expect(await tab.evaluate(() => ({
+          draft: sessionStorage.getItem('c12-test-draft'), links: localStorage.getItem('c12-shared-links-v1'),
+          theme: localStorage.getItem('c12-text-palette'), unrelated: localStorage.getItem('qa-unrelated'),
+          hasCsrf: document.cookie.includes('csrf_token=')
+        }))).toEqual({ draft: null, links: null, theme: 'auto', unrelated: 'keep', hasCsrf: false });
+      }
+    } finally { await second.close(); }
   });
 
   expect(runtimeErrors, 'browser runtime should remain free of uncaught errors').toEqual([]);

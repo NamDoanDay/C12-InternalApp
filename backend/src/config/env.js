@@ -11,7 +11,6 @@ const schema = z.object({
   MYSQL_POOL_SIZE: z.coerce.number().int().min(1).max(50).default(10),
   JWT_SECRET: z.string().min(32).default('development-only-c12-secret-change-before-deploy'),
   JWT_ACCESS_TTL: z.string().default('15m'),
-  JWT_REFRESH_TTL: z.string().default('7d'),
   COOKIE_SECURE: z.enum(['true', 'false']).default('false'),
   ADMIN_PASSWORD_FILE: z.string().min(1).default('../secrets/admin_password'),
   FILE_STORAGE_DIR: z.string().min(1).default('../storage/uploads'),

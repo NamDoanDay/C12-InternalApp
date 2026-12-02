@@ -46,6 +46,15 @@ Invoke-WebRequest http://localhost:8080/health/nginx
 
 ## Cập nhật phiên bản
 
+Migration 010 bổ sung định danh phiên đăng nhập. Sau bản cập nhật này, người dùng đăng nhập lại một lần. Phiên mới có giới hạn cố định 120 phút. Tài khoản, mật khẩu và dữ liệu MySQL được giữ.
+
+### Bản Quản lý tài nguyên và Lưu trữ link
+
+- Trước khi nâng cấp, xác nhận đúng database/volume của môi trường đích và kiểm chứng bản sao lưu trên QA. Ghi phiên bản đang chạy và thời điểm dự kiến mở lại ghi dữ liệu.
+- Migration 008 chuẩn bị registry UUID hàng phụ lục và bảng link. Migration 009 đối chiếu và bổ sung UUID cho dòng cấp phát cũ có nguồn xác định. Hai migration giữ nguyên tài khoản admin và password hash hiện tại. Dòng không ghép được giữ để đối chiếu. Dữ liệu link trong trình duyệt không tự nhập lên máy chủ.
+- Dùng lệnh cập nhật Compose bên dưới để nâng cấp frontend và backend cùng phiên bản. Giữ volume hiện có. Xác nhận health, ledger 008/009, đăng nhập bằng tài khoản hiện tại, hai tab Tài nguyên, danh sách Link và sự kiện Socket.IO qua Nginx.
+- Nếu kiểm tra nâng cấp thất bại, dừng ghi và giữ volume để chẩn đoán. Nếu đã có ghi theo phiên bản mới, đánh giá tương thích trước khi chạy lại image cũ. Phục hồi từ snapshot đã xác minh khi cần rollback dữ liệu, theo quy trình bên dưới. Không khởi tạo lại admin hoặc xóa volume để thử lại.
+
 Chạy từ root repository, giữ nguyên named volumes:
 
 ```powershell

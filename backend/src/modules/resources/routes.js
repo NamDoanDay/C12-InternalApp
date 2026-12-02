@@ -24,6 +24,7 @@ const allocationInput = z.object({
   schemaVersion: z.number().int().positive(),
   rows: z.array(z.object({
     sourceKey: z.string().regex(/^(shared|private):(?:0|[1-9]\d{0,3})$/),
+    rowId: z.string().uuid().optional(),
     actual: allocationValues,
     remaining: allocationValues
   }).strict()).max(1000)
@@ -350,13 +351,24 @@ export function createResourcesRouter({ pool }) {
         FROM resource_appendices a JOIN resource_document_links l ON l.resource_id = a.resource_id AND l.document_id = a.document_id
         WHERE a.resource_id = ? AND l.link_type = 'registration' AND l.ended_at IS NULL`, [id]);
       const sharedCount = Math.max(1, asArray(resource.direct_rows).length, Number(count.total || 0));
+      const [registeredRows] = await connection.execute('SELECT id,row_kind,position FROM resource_appendix_row_ids WHERE resource_id = ? AND document_id = ? AND position IS NOT NULL', [id, documentId]);
+      const rowIds = new Map(registeredRows.map(row => [`${row.row_kind}:${row.position}`, row.id]));
       const keys = new Set();
+      const linked = [];
       for (const row of input.rows) {
         const [kind, index] = row.sourceKey.split(':');
         if (keys.has(row.sourceKey) || Number(index) >= (kind === 'shared' ? sharedCount : asArray(source?.private_rows).length)) {
           throw new AppError(422, 'VALIDATION_ERROR', 'Hàng nguồn không tồn tại hoặc bị trùng.');
         }
         keys.add(row.sourceKey);
+        let rowId = rowIds.get(row.sourceKey);
+        if (row.rowId && row.rowId !== rowId) throw new AppError(409, 'STALE_ROW', 'Hàng nguồn đã thay đổi.');
+        if (!rowId) {
+          rowId = randomUUID();
+          await connection.execute('INSERT INTO resource_appendix_row_ids (id,resource_id,document_id,row_kind,position) VALUES (?,?,?,?,?)',
+            [rowId, id, documentId, kind, Number(index)]);
+          rowIds.set(row.sourceKey, rowId);
+        }
         for (const [kind, cells] of [['actual', row.actual], ['remaining', row.remaining]]) {
           for (const [column, value] of Object.entries(cells)) {
             const numeric = numericAllocationColumn(column, schema.numeric_columns || []);
@@ -365,17 +377,19 @@ export function createResourcesRouter({ pool }) {
             }
           }
         }
+        linked.push({ ...row, rowId });
       }
       const [[previous]] = await connection.execute('SELECT rows_json FROM resource_actual_allocations WHERE resource_id = ? AND document_id = ?', [id, documentId]);
-      const legacy = asArray(previous?.rows_json).filter(row => !row.sourceKey);
-      const rows = [...legacy, ...input.rows];
+      const currentIds = new Set(rowIds.values());
+      const legacy = asArray(previous?.rows_json).filter(row => !row.rowId || !currentIds.has(row.rowId));
+      const rows = [...legacy, ...linked];
       await connection.execute('INSERT INTO resource_actual_allocations (resource_id, document_id, rows_json) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE rows_json = ?', [id, documentId, JSON.stringify(rows), JSON.stringify(rows)]);
       const version = input.version + 1;
       await connection.execute('UPDATE resources SET version = ? WHERE id = ?', [version, id]);
-      await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: 'actual_allocation_updated', changes: ['actualAllocation', documentId], snapshot: { documentId, rows: input.rows } });
+      await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: 'actual_allocation_updated', changes: ['actualAllocation', documentId], snapshot: { documentId, rows: linked } });
       await enqueueResourceEvent(connection, { id, version, eventType: 'resource.updated', req, actorId: req.auth.userId });
       await connection.commit();
-      res.json({ data: { id, documentId, version, rows: input.rows } });
+      res.json({ data: { id, documentId, version, rows: linked } });
     } catch (error) {
       if (connection) await connection.rollback();
       next(validationError(error));
@@ -472,7 +486,7 @@ function buildResourceFilters(req) {
 async function hydrateResources(executor, rows) {
   if (!rows.length) return [];
   const ids = rows.map(row => row.id), placeholders = ids.map(() => '?').join(',');
-  const [[docRows], [taskRows], [fileRows], [appendixRows]] = await Promise.all([
+  const [[docRows], [taskRows], [fileRows], [appendixRows], [identityRows]] = await Promise.all([
     executor.execute(`SELECT l.resource_id, l.document_id, l.link_type, d.document_type, d.document_number, d.issue_date, d.summary FROM resource_document_links l JOIN documents d ON d.id = l.document_id WHERE l.resource_id IN (${placeholders}) AND l.ended_at IS NULL AND d.archived_at IS NULL ORDER BY d.document_type, d.document_number`, ids),
     executor.execute(`SELECT l.resource_id, t.id, t.task_code, t.title, t.workflow_status, t.due_at, t.version FROM task_resource_links l JOIN tasks t ON t.id = l.task_id WHERE l.resource_id IN (${placeholders}) AND l.ended_at IS NULL AND t.archived_at IS NULL ORDER BY t.created_at DESC`, ids),
     executor.execute(`SELECT l.resource_id, f.id, f.original_name, f.media_type, f.byte_size FROM resource_file_links l JOIN stored_files f ON f.id = l.file_id WHERE l.resource_id IN (${placeholders}) AND l.ended_at IS NULL AND f.archived_at IS NULL`, ids),
@@ -481,11 +495,16 @@ async function hydrateResources(executor, rows) {
       LEFT JOIN resource_appendix_schemas s ON s.document_id = l.document_id
       LEFT JOIN resource_actual_allocations aa ON aa.resource_id = l.resource_id AND aa.document_id = l.document_id
       LEFT JOIN resource_appendices a ON a.resource_id = l.resource_id AND a.document_id = l.document_id
-      WHERE l.resource_id IN (${placeholders}) AND l.link_type = 'registration' AND l.ended_at IS NULL`, ids)
+      WHERE l.resource_id IN (${placeholders}) AND l.link_type = 'registration' AND l.ended_at IS NULL`, ids),
+    executor.execute(`SELECT id, resource_id, document_id, row_kind, position FROM resource_appendix_row_ids WHERE resource_id IN (${placeholders}) AND position IS NOT NULL`, ids)
   ]);
   return rows.map(row => {
     const docs = docRows.filter(doc => doc.resource_id === row.id);
     const appendices = Object.fromEntries(appendixRows.filter(app => app.resource_id === row.id).map(app => [app.document_id, { columns: app.columns_json || [], numericColumns: app.numeric_columns || [], actualRows: app.actual_rows || [], sharedHardwareRowCount: app.shared_hardware_row_count, sharedRows: app.shared_rows || [], privateRows: app.private_rows || [], version: Number(app.version), schemaVersion: Number(app.schema_version) }]));
+    for (const appendix of Object.values(appendices)) appendix.rowIds = {};
+    for (const identity of identityRows.filter(identity => identity.resource_id === row.id)) {
+      if (appendices[identity.document_id]) appendices[identity.document_id].rowIds[`${identity.row_kind}:${identity.position}`] = identity.id;
+    }
     return {
       ...mapResource(row), registeredDocuments: docs.filter(doc => doc.link_type === 'registration').map(mapLinkedDocument), assetDocuments: docs.filter(doc => doc.link_type === 'asset').map(mapLinkedDocument),
       tasks: taskRows.filter(task => task.resource_id === row.id).map(task => ({ id: task.id, code: task.task_code, title: task.title, workflowStatus: task.workflow_status, dueAt: task.due_at, version: Number(task.version) })),

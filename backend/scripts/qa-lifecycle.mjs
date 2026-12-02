@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { execFile, spawn } from 'node:child_process';
 import { dirname, resolve, sep } from 'node:path';
 import { io } from 'socket.io-client';
+import ExcelJS from 'exceljs';
 
 const execFileAsync = promisify(execFile);
 const baseUrl = process.env.QA_BASE_URL;
@@ -44,6 +45,27 @@ async function login(password) {
   return result.accessToken;
 }
 
+async function verifyFixedSession() {
+  const send = (route, body, cookies = [], csrf = '') => fetch(`${baseUrl}/api/v1/auth/${route}`, {
+    method: 'POST', headers: { 'content-type': 'application/json', cookie: cookies.map(item => item.split(';')[0]).join('; '), 'x-csrf-token': csrf },
+    body: JSON.stringify(body)
+  });
+  const loginResponse = await send('login', { identifier: 'admin', password: nextPassword });
+  const { data: original } = await loginResponse.json();
+  const initialRemaining = Date.parse(original.sessionExpiresAt) - Date.now();
+  if (initialRemaining > 7200000 || initialRemaining < 7190000 || original.expiresIn > 900) throw new Error('Unexpected login lifetime');
+  const refreshResponse = await send('refresh', {}, loginResponse.headers.getSetCookie(), original.csrfToken);
+  const { data: rotated } = await refreshResponse.json();
+  if (rotated.sessionId !== original.sessionId || rotated.sessionExpiresAt !== original.sessionExpiresAt) throw new Error('Rotation extended the session');
+  const logoutResponse = await send('logout', {}, refreshResponse.headers.getSetCookie(), rotated.csrfToken);
+  if (!logoutResponse.ok) throw new Error('Logout failed');
+  for (const accessToken of [original.accessToken, rotated.accessToken]) {
+    const response = await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { authorization: `Bearer ${accessToken}` } });
+    if (response.status !== 401) throw new Error('Logged-out access token remained usable');
+  }
+  console.log('Fixed session passed: 120 minutes, unchanged expiry after refresh, logout revokes both access tokens');
+}
+
 async function waitFor(predicate, label, timeoutMs = 45_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -82,9 +104,9 @@ async function mysqlQuery(sql) {
   return dockerInput(['exec', '-T', 'mysql', 'sh', '-c', 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -N -B c12_e2e'], `${sql.trim()}\n`);
 }
 
-async function runMigrationSet(migrationsPath) {
+async function runMigrationSet(migrationsPath, schema = 'c12_e2e') {
   const source = resolve(migrationsPath).replaceAll('\\', '/');
-  await docker(['run', '--build', '--rm', '--no-deps', '--volume', `${source}:/app/database/migrations:ro`, 'backend', 'node', 'src/db/migrate.js']);
+  await docker(['run', '--build', '--rm', '--no-deps', '-e', `MYSQL_DATABASE=${schema}`, '--volume', `${source}:/app/database/migrations:ro`, 'backend', 'node', 'src/db/migrate.js']);
 }
 
 async function waitForMysql() {
@@ -101,7 +123,7 @@ async function verifyPriorMigrationUpgrade() {
   const names = (await readdir(sourceDir)).filter(name => /^\d+_.+\.(sql|mjs)$/.test(name)).sort();
   const priorNames = names.filter(name => Number(name.slice(0, 3)) < 6);
   const migration006 = names.filter(name => name.startsWith('006_'));
-  if (priorNames.length !== 5 || migration006.length !== 1 || names.length !== 6) {
+  if (priorNames.length !== 5 || migration006.length !== 1) {
     throw new Error(`Expected migrations 001–005 plus one 006 migration; found ${names.join(', ')}`);
   }
 
@@ -142,13 +164,58 @@ async function verifyPriorMigrationUpgrade() {
 
   await runMigrationSet(upgradeDir);
   const upgradedLedger = await migrationLedger();
-  const expectedLedger = names.map(name => name.replace(/\.(sql|mjs)$/, '')).join(',');
+  const expectedLedger = [...priorNames, ...migration006].map(name => name.replace(/\.(sql|mjs)$/, '')).join(',');
   if (upgradedLedger !== expectedLedger) throw new Error(`Migration 006 did not append cleanly: ${upgradedLedger}`);
   const preservedGroup = await mysqlQuery(`SELECT name, code FROM org_groups WHERE id = '${groupId}'`);
   const preservedEvent = await mysqlQuery(`SELECT event_type, aggregate_type, aggregate_id, request_id, JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.migrationMarker')), attempts, IF(available_at IS NOT NULL, 1, 0), IF(lease_owner IS NULL, 1, 0), IF(leased_until IS NULL, 1, 0), IF(dead_lettered_at IS NULL, 1, 0) FROM outbox_events WHERE id = '${eventId}'`);
   if (preservedGroup !== oldGroup || preservedEvent !== `${oldEvent}\t1\t1\t1\t1`) {
     throw new Error('Migration 006 did not preserve prior group/outbox data or initialize delivery metadata safely.');
   }
+  const migration007 = names.find(name => name.startsWith('007_'));
+  await copyFile(resolve(sourceDir, migration007), resolve(upgradeDir, migration007));
+  await runMigrationSet(upgradeDir);
+  const documentId = randomUUID(), resourceId = randomUUID(), linkId = randomUUID();
+  const identity = createHash('sha256').update(resourceId).digest('hex');
+  await dockerInput(['exec', '-T', 'mysql', 'sh', '-c', 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot c12_e2e'],
+    `INSERT INTO documents (id, document_type, created_by) SELECT '${documentId}', CONVERT(0x43C3B46E672076C4836E USING utf8mb4), id FROM app_users WHERE username='admin';
+     INSERT INTO resources (id,identity_key,unit_name,managing_agency,system_name,direct_columns,direct_rows,custom_fields,created_by)
+     SELECT '${resourceId}','${identity}','QA','QA','Migration sentinel',JSON_ARRAY(),JSON_ARRAY(),JSON_ARRAY(),id FROM app_users WHERE username='admin';
+     INSERT INTO resource_document_links (id,resource_id,document_id,link_type,linked_by) SELECT '${linkId}','${resourceId}','${documentId}','registration',id FROM app_users WHERE username='admin';
+     INSERT INTO resource_appendices (resource_id,document_id,shared_hardware_row_count,shared_rows,private_rows)
+       VALUES ('${resourceId}','${documentId}',1,JSON_ARRAY(JSON_OBJECT('RAM',100)),JSON_ARRAY(JSON_OBJECT('RAM',50)));
+     INSERT INTO resource_actual_allocations (resource_id,document_id,rows_json) VALUES ('${resourceId}','${documentId}',
+       JSON_ARRAY(JSON_OBJECT('sourceKey','private:0','actual',JSON_OBJECT('RAM',60)),JSON_OBJECT('original',JSON_OBJECT('RAM',20))));`);
+  const adminFingerprint = () => mysqlQuery("SELECT SHA2(CONCAT_WS('|',id,password_hash,status,must_change_password),256) FROM app_users WHERE username='admin'");
+  const before = await adminFingerprint();
+  await runMigrationSet(sourceDir);
+  await runMigrationSet(sourceDir);
+  if (!before || await adminFingerprint() !== before) throw new Error('Existing admin changed on upgrade');
+  const result = await mysqlQuery(`SELECT COUNT(*), SUM(row_kind='private') FROM resource_appendix_row_ids WHERE resource_id='${resourceId}'`);
+  const values = await mysqlQuery(`SELECT JSON_EXTRACT(rows_json,'$[0].actual.RAM'), JSON_CONTAINS_PATH(rows_json,'one','$[0].rowId'), JSON_EXTRACT(rows_json,'$[1].original.RAM'), JSON_CONTAINS_PATH(rows_json,'one','$[1].rowId') FROM resource_actual_allocations WHERE resource_id='${resourceId}'`);
+  if (result !== '2\t1' || values !== '60\t1\t20\t0') throw new Error(`Allocation identity or legacy values were not preserved: positions=${JSON.stringify(result)}, values=${JSON.stringify(values)}`);
+  await mysqlQuery("CREATE DATABASE c12_e2e_clean; GRANT ALL ON c12_e2e_clean.* TO 'c12_e2e'@'%';");
+  await runMigrationSet(sourceDir, 'c12_e2e_clean');
+  const clean = await mysqlQuery(`SELECT
+    (SELECT COUNT(*) FROM c12_e2e_clean.app_users WHERE username='admin' AND must_change_password=1),
+    (SELECT COUNT(*) FROM c12_e2e_clean.app_users),
+    (SELECT COUNT(*) FROM c12_e2e_clean.resources),
+    (SELECT COUNT(*) FROM c12_e2e_clean.shared_links),
+    (SELECT COUNT(*) FROM c12_e2e_clean.schema_migrations)`);
+  if (clean !== `1\t1\t0\t0\t${names.length}`) throw new Error(`Unexpected clean installation state: ${JSON.stringify(clean)}`);
+  const uniqueUrl = await mysqlQuery(`
+    INSERT INTO c12_e2e_clean.shared_links (id,title,url,created_by)
+      SELECT UUID(),'QA','https://example.test/Path?q=A',id FROM c12_e2e_clean.app_users;
+    INSERT IGNORE INTO c12_e2e_clean.shared_links (id,title,url,created_by)
+      SELECT UUID(),'QA duplicate','https://example.test/Path?q=A',id FROM c12_e2e_clean.app_users;
+    SELECT ROW_COUNT();
+    INSERT INTO c12_e2e_clean.shared_links (id,title,url,created_by)
+      SELECT UUID(),'QA path case','https://example.test/path?q=A',id FROM c12_e2e_clean.app_users;
+    UPDATE c12_e2e_clean.shared_links SET archived_at=CURRENT_TIMESTAMP(3) WHERE title='QA';
+    INSERT INTO c12_e2e_clean.shared_links (id,title,url,created_by)
+      SELECT UUID(),'QA re-added','https://example.test/Path?q=A',id FROM c12_e2e_clean.app_users;
+    SELECT COUNT(*), SUM(archived_at IS NULL) FROM c12_e2e_clean.shared_links;`);
+  if (uniqueUrl.replaceAll('\r','') !== '0\n3\t2') throw new Error('Shared link active URL uniqueness regression');
+  console.log('Phase 1 upgrade passed: admin fingerprint, row identities and unmatched allocations preserved');
   return { priorLedger, upgradedLedger, groupId, eventId, preservedGroup: true, preservedOutboxEvent: true };
 }
 
@@ -162,6 +229,66 @@ function waitSocket(socket, event, timeoutMs = 30_000) {
 
 function waitSocketConnected(socket, timeoutMs = 45_000) {
   return socket.connected ? Promise.resolve() : waitSocket(socket, 'connect', timeoutMs);
+}
+
+async function verifyLinkApi(token, socket) {
+  const fields = { title: 'QA Shared Link', url: 'https://example.test/Path?q=A', description: 'QA' };
+  const anonymous = await fetch(`${baseUrl}/api/v1/shared-links`);
+  if (anonymous.status !== 401) throw new Error('Shared links allowed anonymous read');
+  const signal = waitSocket(socket, 'shared-link.created');
+  const link = await api('/shared-links', { token, method: 'POST', body: fields });
+  if ((await signal).entity?.id !== link.id) throw new Error('Missing committed link event');
+  const before = await mysqlQuery("SELECT COUNT(*) FROM outbox_events WHERE event_type='shared-link.created'");
+  const writes = { token, method: 'POST', body: fields };
+  await api('/shared-links', writes).then(() => { throw new Error('Duplicate link unexpectedly saved'); }, error => {
+    if (!error.message.includes('DUPLICATE_URL')) throw error;
+  });
+  if (before !== await mysqlQuery("SELECT COUNT(*) FROM outbox_events WHERE event_type='shared-link.created'")) throw new Error('Duplicate write added an outbox event');
+  const person = await api('/organization/people', { token, method: 'POST', body: { name: 'QA Link User' } });
+  const account = await api('/admin/users', { token, method: 'POST', body: {
+    username: 'qa_link_user', displayName: 'QA Link User', role: 'user', personId: person.id
+  } });
+  const first = await api('/auth/login', { method: 'POST', body: { identifier: 'qa_link_user', password: account.temporaryPassword } });
+  await api('/auth/password', { method: 'PUT', token: first.accessToken, body: { currentPassword: account.temporaryPassword, newPassword: nextPassword } });
+  const user = await api('/auth/login', { method: 'POST', body: { identifier: 'qa_link_user', password: nextPassword } });
+  await api(`/shared-links/${link.id}`, { token: user.accessToken, method: 'PATCH', body: { ...fields, version: 1 } })
+    .then(() => { throw new Error('Non-owner updated link'); }, error => { if (!error.message.includes('FORBIDDEN')) throw error; });
+  const own = await api('/shared-links', { token: user.accessToken, method: 'POST', body: { ...fields, url: 'https://example.test/path?q=A' } });
+  const updated = await api(`/shared-links/${own.id}`, { token: user.accessToken, method: 'PATCH', body: { ...fields, url: own.url, version: own.version } });
+  await api(`/shared-links/${own.id}/archive`, { token, method: 'POST', body: { version: own.version } })
+    .then(() => { throw new Error('Stale archive saved'); }, error => { if (!error.message.includes('STALE_VERSION')) throw error; });
+  await api(`/shared-links/${own.id}/archive`, { token, method: 'POST', body: { version: updated.version } });
+  const visible = await api('/shared-links?q=QA%20Shared%20Link', { token: user.accessToken });
+  if (visible.length !== 1 || visible[0].id !== link.id) throw new Error('Archive was visible in filtered list');
+  console.log('Phase 2 shared link API passed: JWT, owner/admin, validation conflict, archive and commit/rollback outbox');
+}
+
+async function verifyAllocationIdentityApi(token) {
+  const document = await api('/documents', { token, method: 'POST', body: { documentType: 'Công văn', documentNumber: 'QA-ROW-IDENTITY' } });
+  const resource = await api('/resources', { token, method: 'POST', body: {
+    unitName: 'QA', managingAgency: 'QA', systemName: 'QA Row identity', registeredDocumentIds: [document.id],
+    appendices: { [document.id]: { columns: ['RAM (GB)'], sharedRows: [{ 'RAM (GB)': 100 }], privateRows: [] } }
+  } });
+  const detail = await api(`/resources/${resource.id}`, { token });
+  const appendix = detail.appendices[document.id];
+  const path = `/resources/${resource.id}/actual-allocations/${document.id}`;
+  const row = { sourceKey: 'shared:0', actual: { 'RAM (GB)': 110 }, remaining: {} };
+  const saved = await api(path, { method: 'PATCH', token, body: { version: detail.version, schemaVersion: appendix.schemaVersion, rows: [row] } });
+  const updated = await api(`/resources/${resource.id}`, { token });
+  const current = updated.appendices[document.id];
+  if (!saved.rows[0].rowId || current.rowIds['shared:0'] !== saved.rows[0].rowId ||
+      current.sharedRows[0]['RAM (GB)'] !== 100 || current.actualRows[0].actual['RAM (GB)'] !== 110) throw new Error('Allocation identity round-trip or source preservation failed');
+  await api(path, { method: 'PATCH', token, body: { version: updated.version, schemaVersion: current.schemaVersion, rows: [{ ...row, rowId: randomUUID() }] } })
+    .then(() => { throw new Error('Wrong row ID accepted'); }, error => { if (!error.message.includes('STALE_ROW')) throw error; });
+  const { response, bytes } = await api(`/resources/export.xlsx?documentId=${document.id}&q=QA%20Row%20identity`, { token, binary: true });
+  if (!response.ok) throw new Error('Resource export failed');
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(bytes);
+  const cells = workbook.worksheets.flatMap(sheet => sheet.getSheetValues().flat()).map(String);
+  if (!cells.includes('QA Row identity') || !cells.includes('100') || cells.includes('110') || cells.includes('Migration sentinel')) {
+    throw new Error('Filtered Excel did not preserve registration values');
+  }
+  console.log('Phase 2 resource API passed: UUID round-trip, stale-row rejection and source preservation');
 }
 
 let socket;
@@ -180,6 +307,7 @@ try {
     body: { currentPassword: initialPassword, newPassword: nextPassword }
   });
   let token = await login(nextPassword);
+  await verifyFixedSession();
 
   const ledgerAtColdStart = await migrationLedger();
   const appliedMigrations = ledgerAtColdStart ? ledgerAtColdStart.split(',') : [];
@@ -225,6 +353,8 @@ try {
 
   socket = io(baseUrl, { path: '/socket.io', transports: ['websocket'], auth: { token }, reconnection: true, reconnectionAttempts: 20, reconnectionDelay: 300, reconnectionDelayMax: 1500 });
   await waitSocketConnected(socket);
+  await verifyLinkApi(token, socket);
+  await verifyAllocationIdentityApi(token);
   const groupEvents = [];
   socket.on('group.created', event => groupEvents.push(event));
   const eventGroup = await api('/organization/groups', {

@@ -99,14 +99,24 @@ Lệnh `npm run test:e2e:qa` chạy `tests/e2e/application.spec.js` trên stack 
 | Mã ca | Phạm vi | Trạng thái | Bằng chứng |
 |---|---|---|---|
 | LINKS-01 | Chuẩn hóa URL nội bộ, từ chối giao thức không phù hợp, phát hiện URL trùng, chặn ghi của tài khoản khác, phát hiện phiên bản cũ và lưu trữ mềm | PASS | Kiểm tra Node với localStorage giả lập, 01/12/2026. |
+| REL-DB-01 | Nâng cấp MySQL QA từ 007 và chạy lại migration, giữ fingerprint admin, vị trí hàng chung/riêng và số liệu demo chưa ghép | PASS | `npm run test:e2e:lifecycle`, project `c12-e2e-07aad578cefc`. Assertion nâng cấp đã đạt. Lượt `c12-e2e-d051c3d69efe` trước đó FAIL tại fixture ánh xạ Công văn; lượt sau dùng bytes UTF-8 tường minh. |
+| REL-DB-02 | Khởi tạo MySQL trống qua 009, một admin, bảng nghiệp vụ rỗng; URL trùng còn hoạt động bị chặn, path khác hoa/thường và thêm lại sau archive được phép | PASS | `npm run test:e2e:lifecycle`, project `c12-e2e-ed91fc307d05` exit 0. Cùng lượt kiểm chứng restart/recreate giữ volume và WebSocket reconnect. |
+| REL-API-01 | API Link qua Nginx/MySQL, JWT, chủ sở hữu/admin, 409 trùng và stale, archive, Socket.IO sau commit và rollback không ghi thêm outbox | PASS | `npm run test:e2e:lifecycle`, project `c12-e2e-a0f9888494d6` exit 0. Trình duyệt và reconnect cho sự kiện Link sẽ kiểm bằng ca riêng. |
+| REL-API-02 | API cấp phát trả UUID, GET ánh xạ UUID đúng hàng và từ chối UUID sai, giữ số liệu nguồn | PASS | `npm run test:e2e:lifecycle`, project `c12-e2e-1dfcf2b500ff` exit 0. |
+| SESSION-120-01 | Hạn 120 phút giữ nguyên qua refresh, access bị cắt đúng mốc, logout thu hồi token trước và sau rotation | PASS | 02/12/2026, lifecycle QA `c12-e2e-efd3e8c36ada` exit 0 và kiểm tra JWT bằng đồng hồ giả lập Node. |
+| SESSION-120-02 | Cảnh báo trước 5 phút, hết hạn dọn bản nháp/khóa local cũ của C12 ở hai tab, giữ màu chữ và dữ liệu ngoài ứng dụng. Phiên bị thu hồi trở về đăng nhập | PASS | 02/12/2026, Playwright `c12-e2e-98654c514539` PASS 1/1, thời gian hết hạn trình duyệt được mô phỏng. Chính sách dọn bản nháp thay thế hành vi cũ ghi trong UI-12. |
+| REL-FE-01 | Tài nguyên và Lưu trữ link gọi API, cập nhật hai phiên không reload, giữ draft và nhận bản mới khi gặp 409 | PASS | `npm run test:e2e:qa`, project `c12-e2e-568d4581b3fc` qua hai ca tính năng; suite FAIL ở lỗi sidebar UI-13 và dọn project QA. |
+| REL-OPS-01 | Diễn tập backup/restore SQL và uploads, kiểm ledger, SHA-256 và rollback sau lỗi hậu kiểm | PASS | `npm run test:e2e:backup-restore`, project `c12-e2e-3544f952b9c5` exit 0. |
+| REL-ERR-01 | Lỗi 503 có scope Database, request ID và không lộ nội dung lỗi gốc. Form Link giữ draft lúc nhận 503 | PASS | 02/12/2026, kiểm tra error handler bằng Node và Playwright với response 503 mô phỏng, project `c12-e2e-103215dcbea3` qua bước Shared link. Chưa diễn tập ngắt DB thật giữa thao tác form. |
+| REL-ALLOC-01 | Ô chữ mặc định từ công văn, ghi đè và giữ draft khi 409. Ô số còn lại chỉ đọc. Thêm hàng chung/riêng và cột hiển thị hai phiên | PASS | Playwright `c12-e2e-103215dcbea3` qua bước cấp phát trước khi dừng ở responsive. |
+| REL-XLSX-01 | Xuất XLSX theo từ khóa và công văn, giữ số theo công văn và loại số cấp phát thực tế khỏi kết quả | PASS | `npm run test:e2e:lifecycle`, `c12-e2e-e2a5798f9d24` exit 0. ExcelJS mở workbook và đối chiếu tên hệ thống, 100 nguồn, không có 110 thực tế hoặc dòng ngoài bộ lọc. |
+| UI-13, UI-14, REL-UI-02 | Điều hướng, chuyển tab tài nguyên và kiểm tràn ngang ở LIGHT/DARK, 1280/768/390 px | PASS | `npm run test:e2e:qa`, project `c12-e2e-2a087fffba4e`, toàn suite 1/1. Các lượt trước FAIL tại sidebar bị ẩn hoặc che nội dung (`c12-e2e-074d8fbdd7ed`, `c12-e2e-103215dcbea3`). |
 
 ## B. Các chức năng, kịch bản chưa kiểm thử hoặc cần kiểm thử lại
 
 | Mã ca | Chức năng hoặc file | Trạng thái | Bằng chứng và bước kiểm tra tiếp |
 |---|---|---|---|
 | LINKS-02 | Giao diện và đồng bộ Lưu trữ link | SKIP | Kiểm tra sidebar, tìm kiếm, mở URL, drawer và hai tab trình duyệt cùng origin, gồm giữ nội dung khi xung đột. |
-| UI-13 | Điều hướng sidebar trong ma trận LIGHT/DARK tại 1280, 768 và 390 px | FAIL | `c12-e2e-074d8fbdd7ed`. Đổi viewport, kiểm tra trạng thái thu gọn/mở và bấm Trang chính. Chạy lại ma trận sau khi xử lý [P6-UI-002](bug-log.md). |
-| UI-14 | Kiểm tra tràn ngang trên Trang chính, Thống kê, Công việc, Tài nguyên, Danh mục, Kiến thức, Sơ đồ tổ và Nhân sự ở mọi tổ hợp đã định | SKIP | UI-13 chặn việc đi hết ma trận. Chạy lại đủ tám view, ba chiều rộng và hai theme. |
 | UI-15 | Kiểm tra tài khoản thường bị từ chối API quản trị trong kịch bản trình duyệt mở rộng | SKIP | Lượt `c12-e2e-074d8fbdd7ed` dừng trước bước này. Chạy lại và xác nhận response 403. Quyền API trong suite MySQL đã có phạm vi PASS riêng. |
 | UI-16 | Sửa nhóm và nhân sự bằng form | SKIP | UI-02 đã kiểm tạo. Kiểm tra sửa, chuyển nhóm và xác nhận dữ liệu nạp lại đúng. |
 | UI-17 | Báo lỗi UI khi gián đoạn MySQL thật giữa thao tác | SKIP | Readiness backend đã kiểm với fixture DB lỗi và trình duyệt đã nhận 503 mô phỏng. Dùng stack QA để kiểm `scope`, mã lỗi, request ID và dữ liệu sau thao tác. |

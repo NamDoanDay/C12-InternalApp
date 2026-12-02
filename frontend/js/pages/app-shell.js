@@ -5,6 +5,7 @@ function navigate(p) {
   q = '';
   account = false;
   render();
+  window.scrollTo(0, 0);
 }
 
 // =========================================================
@@ -76,7 +77,7 @@ function render() {
       <span class="chevron-wrap ${groups.team ? 'expanded' : ''}">${icon('chevron')}</span>
     </button>
     ${groups.team ? nav('knowledge', 'Kiến thức tổ', '', true) + nav('org', 'Cây sơ đồ tổ', '', true) + nav('shared-links', 'Lưu trữ link', '', true) : ''}
-    ${admin() ? `<div class="divider"></div>${nav('personnel', 'Quản lý nhân sự', 'users')}` : ''}
+    ${admin() ? `<div class="divider"></div>${nav('personnel', 'Quản lý user', 'users')}` : ''}
     <div class="nav-foot">
       <span class="chip active">Cloud Console · ${admin() ? 'Admin' : 'User'}</span>
       <p class="small muted" style="margin-top:10px">Hệ thống quản trị nội bộ Phòng 4 Tổ 1</p>
@@ -323,9 +324,16 @@ function orgView() {
   </div>`;
 }
 
+function personnelTabs() {
+  const pending = state.users.filter(user => user.status === 'pending').length;
+  return `<nav class="accent-tabs personnel-tabs" aria-label="Quản lý user">${[
+    ['personnel', 'Hồ sơ nhân sự', 'users'],
+    ['accounts', `Tài khoản & duyệt đăng ký (${pending})`, 'checkCircle']
+  ].map(([target, label, glyph]) => `<button type="button" class="accent-tab" data-action="go-${target}" aria-current="${page === target ? 'page' : 'false'}">${icon(glyph)}<span>${esc(label)}</span></button>`).join('')}</nav>`;
+}
+
 function personnelView() {
-  let tabs = `<nav class="personnel-tabs" aria-label="Quản lý nhân sự">${btn('Hồ sơ nhân sự', 'go-personnel', '', 'text')}${btn('Tài khoản & duyệt đăng ký (' + state.users.filter(u => u.status === 'pending').length + ')', 'go-accounts', '', 'text')}</nav>`;
-  return head('Quản lý nhân sự', '', btn('Thêm nhân sự', 'add-person', 'plus', 'primary'), tabs) +
+  return personnelTabs() + head('Quản lý nhân sự', '', btn('Thêm nhân sự', 'add-person', 'plus', 'primary')) +
     `<div class="surface table-scroll">
     <table class="data-table">
       <thead><tr><th>Họ và tên</th><th>Chức vụ</th><th>Loại nhân sự</th><th>Tài khoản</th></tr></thead>
@@ -342,8 +350,7 @@ function personnelView() {
 }
 
 function accountsView() {
-  let tabs = `<nav class="personnel-tabs" aria-label="Quản lý nhân sự">${btn('Hồ sơ nhân sự', 'go-personnel', '', 'text')}${btn('Tài khoản & duyệt đăng ký', 'go-accounts', '', 'text')}</nav>`;
-  return head('Tài khoản & duyệt đăng ký', '', btn('Thêm tài khoản', 'add-user', 'plus', 'primary'), tabs) +
+  return personnelTabs() + head('Tài khoản & duyệt đăng ký', '', btn('Thêm tài khoản', 'add-user', 'plus', 'primary')) +
     `<div class="surface">
     ${state.users.filter(u => u.status === 'pending').map(u => `<div class="pending-banner">
       <div><strong>${esc(u.name)}</strong><p class="muted small">${esc(u.email)} · Đang chờ duyệt</p></div>
@@ -408,7 +415,10 @@ function bind() {
     let el = e.target.closest('[data-action],[data-page],[data-group],[data-row],[data-doc],[data-person],[data-knowledge],[data-column]');
     if (!el) return;
     if (el.dataset.action) return action(el.dataset.action);
-    if (el.dataset.page) return navigate(el.dataset.page);
+    if (el.dataset.page) {
+      if (el.closest('.sidebar') && matchMedia('(max-width: 800px)').matches) collapsed = true;
+      return navigate(el.dataset.page);
+    }
     if (el.dataset.group) { groups[el.dataset.group] = !groups[el.dataset.group]; return render() }
     if (el.dataset.row) return resourceDrawer(el.dataset.row);
     if (el.dataset.doc) return docDrawer(el.dataset.doc);

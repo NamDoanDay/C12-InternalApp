@@ -13,16 +13,25 @@ export function attachRealtime(httpServer, { pool, config, intervalMs = 500 }) {
     try {
       const token = socket.handshake.auth?.token;
       const claims = typeof token === 'string' ? verifyAccessToken(token, config.JWT_SECRET) : null;
-      if (!claims) return next(new Error('AUTH_REQUIRED'));
-      const [rows] = await pool.execute(`SELECT id, status, archived_at, must_change_password FROM app_users WHERE id = ? LIMIT 1`, [claims.userId]);
+      if (!claims?.sessionId || !Number.isInteger(claims.sessionExpiresAt)) return next(new Error('AUTH_REQUIRED'));
+      const [rows] = await pool.execute(`SELECT id, status, archived_at, must_change_password FROM app_users WHERE id = ?
+        AND EXISTS (SELECT 1 FROM refresh_tokens WHERE session_id = ? AND user_id = app_users.id AND revoked_at IS NULL AND expires_at > UTC_TIMESTAMP(3))
+        LIMIT 1`, [claims.userId, claims.sessionId]);
       const user = rows[0];
       if (!user || user.status !== 'active' || user.archived_at || user.must_change_password) return next(new Error('AUTH_REQUIRED'));
       socket.data.userId = user.id;
+      socket.data.sessionId = claims.sessionId;
+      socket.data.sessionExpiresAt = claims.sessionExpiresAt * 1000;
       next();
     } catch { next(new Error('AUTH_UNAVAILABLE')); }
   });
   // Rooms are assigned only from the authenticated database identity. There is no client room-join API.
-  io.on('connection', socket => socket.join(`user:${socket.data.userId}`));
+  io.on('connection', socket => {
+    socket.join([`user:${socket.data.userId}`, `login-session:${socket.data.sessionId}`]);
+    const expiry = setTimeout(() => socket.disconnect(true), Math.max(0, socket.data.sessionExpiresAt - Date.now()));
+    expiry.unref?.();
+    socket.once('disconnect', () => clearTimeout(expiry));
+  });
 
   let running = false;
   const workerId = randomUUID();

@@ -38,7 +38,7 @@ Các quyết định quan trọng nhất: ba loại task (xử lý văn bản, q
 
 - Node LTS/Express + MySQL 8.4/mysql2 + Socket.IO, Docker Compose/Nginx; hợp đồng tại [API_CONTRACT.md](API_CONTRACT.md), rule tại [BACKEND_RULES.md](BACKEND_RULES.md).
 - Khởi tạo DB chỉ có admin; không có mock domain data; dữ liệu localStorage không import. `.env` chứa runtime secrets, mật khẩu bootstrap đi qua Docker secret file và được hash; admin buộc đổi password lần đầu.
-- Migration/versioning mục tiêu bảo toàn dữ liệu sau cài đặt; thao tác dọn một lần chỉ nhắm schema `c12_internalapp` theo quyết định không backup, không chạy cùng startup thường.
+- Nâng cấp giữ database/volume, dữ liệu đã lưu và password hash admin hiện tại. Bootstrap chỉ chạy khi khởi tạo database mới.
 - Archive thay hard delete, giữ nguyên mọi relationship, revision và history; account inactive không đăng nhập/nhận việc mới.
 - Plan có checklist nghiệm thu theo phase; không dùng tài liệu đích để tuyên bố chức năng đã xong.
 

@@ -7,22 +7,23 @@ import { enqueueOutbox } from '../../db/write-helpers.js';
 const normalize = value => value.trim().toLocaleLowerCase('en-US');
 
 export function createAuthService(pool, config) {
-  const refreshSeconds = durationSeconds(config.JWT_REFRESH_TTL);
+  const sessionDurationMs = 120 * 60 * 1000;
 
-  function issueAccess(user) {
-    return { accessToken: createAccessToken(user, config.JWT_SECRET, config.JWT_ACCESS_TTL), expiresIn: durationSeconds(config.JWT_ACCESS_TTL) };
+  function issueAccess(user, session) {
+    const ttl = Math.min(durationSeconds(config.JWT_ACCESS_TTL), 15 * 60);
+    const expiresIn = Math.max(0, Math.min(ttl, Math.floor(session.expiresAt.getTime() / 1000) - Math.floor(Date.now() / 1000)));
+    return { accessToken: createAccessToken(user, config.JWT_SECRET, `${ttl}s`, session.sessionId, session.expiresAt), expiresIn };
   }
 
-  async function createRefresh(connection, userId, rotatedFrom = null) {
+  async function createRefresh(connection, userId, rotatedFrom = null, sessionId = randomUUID(), expiresAt = new Date(Math.floor((Date.now() + sessionDurationMs) / 1000) * 1000)) {
     const refreshToken = newOpaqueToken();
     const csrfToken = newOpaqueToken();
-    const expiresAt = new Date(Date.now() + refreshSeconds * 1000);
     await connection.execute(
-      `INSERT INTO refresh_tokens (id, user_id, token_hash, csrf_hash, expires_at, rotated_from)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [randomUUID(), userId, tokenHash(refreshToken), tokenHash(csrfToken), expiresAt, rotatedFrom]
+      `INSERT INTO refresh_tokens (id, user_id, token_hash, csrf_hash, expires_at, rotated_from, session_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [randomUUID(), userId, tokenHash(refreshToken), tokenHash(csrfToken), expiresAt, rotatedFrom, sessionId]
     );
-    return { refreshToken, csrfToken, expiresAt };
+    return { refreshToken, csrfToken, expiresAt, sessionId };
   }
 
   async function login(identifier, password) {
@@ -42,7 +43,7 @@ export function createAuthService(pool, config) {
       await connection.beginTransaction();
       const session = await createRefresh(connection, user.id);
       await connection.commit();
-      return { user: publicUser(user), ...issueAccess(user), ...session };
+      return { user: publicUser(user), ...issueAccess(user, session), ...session };
     } catch (error) {
       await connection.rollback();
       throw error;
@@ -57,15 +58,15 @@ export function createAuthService(pool, config) {
     try {
       await connection.beginTransaction();
       const [sessions] = await connection.execute(
-        `SELECT id, user_id, csrf_hash, expires_at, revoked_at FROM refresh_tokens WHERE token_hash = ? FOR UPDATE`,
+        `SELECT id, user_id, csrf_hash, expires_at, revoked_at, session_id FROM refresh_tokens WHERE token_hash = ? FOR UPDATE`,
         [tokenHash(refreshToken)]
       );
       const session = sessions[0];
-      if (!session) throw new AppError(401, 'AUTH_REQUIRED', 'Phiên đăng nhập đã hết hạn.');
+      if (!session?.session_id) throw new AppError(401, 'AUTH_REQUIRED', 'Phiên đăng nhập đã hết hạn.');
       const suppliedCsrf = csrfCookie && csrfHeader && safeEqual(csrfCookie, csrfHeader) && safeEqual(session.csrf_hash || '', tokenHash(csrfHeader));
       if (!suppliedCsrf) throw new AppError(403, 'CSRF_INVALID', 'Yêu cầu bảo mật không hợp lệ. Hãy tải lại trang.');
       if (session.revoked_at) {
-        await connection.execute('UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP(3)) WHERE user_id = ? AND revoked_at IS NULL', [session.user_id]);
+        await connection.execute('UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP(3)) WHERE session_id = ? AND user_id = ? AND revoked_at IS NULL', [session.session_id, session.user_id]);
         rejected = true;
       } else if (new Date(session.expires_at).getTime() <= Date.now()) {
         await connection.execute('UPDATE refresh_tokens SET revoked_at = CURRENT_TIMESTAMP(3) WHERE id = ?', [session.id]);
@@ -78,7 +79,7 @@ export function createAuthService(pool, config) {
         user = users[0];
         if (!user || user.status !== 'active') rejected = true;
         await connection.execute('UPDATE refresh_tokens SET revoked_at = CURRENT_TIMESTAMP(3) WHERE id = ?', [session.id]);
-        if (!rejected) nextSession = await createRefresh(connection, user.id, session.id);
+        if (!rejected) nextSession = await createRefresh(connection, user.id, session.id, session.session_id, new Date(session.expires_at));
       }
       await connection.commit();
     } catch (error) {
@@ -86,17 +87,20 @@ export function createAuthService(pool, config) {
       throw error;
     } finally { connection.release(); }
     if (rejected) throw new AppError(401, 'AUTH_REQUIRED', 'Phiên đăng nhập không còn hợp lệ.');
-    return { user: publicUser(user), ...issueAccess(user), ...nextSession };
+    return { user: publicUser(user), ...issueAccess(user, nextSession), ...nextSession };
   }
 
   async function logout(refreshToken, csrfCookie, csrfHeader) {
     if (!refreshToken) return;
-    const [rows] = await pool.execute('SELECT id, csrf_hash FROM refresh_tokens WHERE token_hash = ? LIMIT 1', [tokenHash(refreshToken)]);
+    const [rows] = await pool.execute('SELECT id, csrf_hash, session_id FROM refresh_tokens WHERE token_hash = ? LIMIT 1', [tokenHash(refreshToken)]);
     const session = rows[0];
     if (!session) return;
     const valid = csrfCookie && csrfHeader && safeEqual(csrfCookie, csrfHeader) && safeEqual(session.csrf_hash || '', tokenHash(csrfHeader));
     if (!valid) throw new AppError(403, 'CSRF_INVALID', 'Yêu cầu bảo mật không hợp lệ. Hãy tải lại trang.');
-    await pool.execute('UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, CURRENT_TIMESTAMP(3)) WHERE id = ?', [session.id]);
+    if (session.session_id) {
+      await pool.execute('UPDATE refresh_tokens SET revoked_at = CURRENT_TIMESTAMP(3) WHERE session_id = ? AND revoked_at IS NULL', [session.session_id]);
+    }
+    return session.session_id;
   }
 
   async function changePassword(userId, currentPassword, newPassword, requestId) {

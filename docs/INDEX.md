@@ -16,6 +16,7 @@ Ngày rà soát: 27/11/2026. Đây là điểm vào duy nhất cho AI/IDE. Đọ
 12. [bug-log.md](bug-log.md) — các thiếu sót Phase 3–7 đã xác minh, owner/status và quy tắc retest.
 13. [testing-status.md](testing-status.md) — trạng thái PASS/FAIL/SKIP theo chức năng, bằng chứng theo lượt và bước chạy lại.
 14. [RESOURCE_ALLOCATION_DEMO.md](RESOURCE_ALLOCATION_DEMO.md) — đặc tả demo hai mục cấp phát tài nguyên.
+15. [RESOURCE_AND_LINK_IMPLEMENTATION_PLAN.md](RESOURCE_AND_LINK_IMPLEMENTATION_PLAN.md) — kế hoạch hoàn thiện hai phân hệ tài nguyên và lưu trữ link.
 
 ## Tra cứu theo chức năng
 

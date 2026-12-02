@@ -213,7 +213,7 @@ function syncFilterInput() {
 }
 
 function syncNav() {
-  let closed = matchMedia('(max-width:800px)').matches ? !collapsed : collapsed;
+  const closed = collapsed;
   let side = $('.sidebar');
   if (side) {
     side.inert = closed;

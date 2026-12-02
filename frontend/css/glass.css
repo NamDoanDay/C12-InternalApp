@@ -234,15 +234,20 @@ textarea {
   font-weight: 700;
 }
 
+.sidebar .nav-link:not(.active):not([aria-current="page"]),
 .sidebar .nav-group {
   background: transparent;
   border-color: transparent;
+}
+
+.sidebar .nav-group {
   color: var(--text-secondary);
 }
 
+.sidebar .nav-link:not(.active):not([aria-current="page"]):hover,
 .sidebar .nav-group:hover {
-  background: color-mix(in srgb, var(--glass-bg) 82%, transparent);
-  border-color: var(--glass-border);
+  background: color-mix(in srgb, var(--glass-bg) 55%, transparent);
+  border-color: transparent;
   color: var(--text-primary);
 }
 
@@ -454,7 +459,7 @@ textarea {
 }
 
 .home-overview-surface .welcome-side-card {
-  background: color-mix(in srgb, var(--glass-bg) 70%, transparent);
+  background: var(--glass-content-bg);
   border-color: var(--glass-border);
   box-shadow: none;
 }
@@ -1476,12 +1481,24 @@ html.dark .activity-item {
 
 .chip:not(.active),
 .badge:not(.badge-red),
-.badge-count,
 .kanban-col-count,
 .status-badge.neutral {
   background-color: var(--glass-control-bg);
   border-color: var(--glass-border);
   color: var(--text-primary);
+}
+
+.badge-count {
+  display: inline-block;
+  padding: 2px 6px;
+  border: 1px solid color-mix(in srgb, var(--action) 30%, var(--glass-border));
+  border-radius: 9999px;
+  background-color: color-mix(in srgb, var(--action) 16%, var(--glass-control-bg));
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
 }
 
 .kanban-col-count {

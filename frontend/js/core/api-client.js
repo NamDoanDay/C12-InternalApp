@@ -6,8 +6,53 @@ window.C12Api = (() => {
   const base = '/api/v1';
   let accessToken = '', currentUser = null, csrfToken = '', socket = null, baseline = null, saveInFlight = null, workspaceSaveProgress = null;
   let refreshInFlight = null;
+  const sessionKey = 'c12-login-session';
+  const themeKeys = new Set(['c12-dark', 'c12-style', 'c12-text-palette', 'c12-personal-themes']);
+  let deadline = 0, loginSessionId = '', warningShown = false, sessionTimer, endingSession = false;
   const apiError = (message, scope = 'Frontend', code = 'CLIENT_ERROR', details = null) => Object.assign(new Error(message), { scope, code, details });
   const readCookie = name => document.cookie.split(';').map(x => x.trim()).find(x => x.startsWith(`${name}=`))?.slice(name.length + 1) || '';
+
+  function storedSession() {
+    try { return JSON.parse(localStorage.getItem(sessionKey) || 'null'); } catch { return null; }
+  }
+
+  function endBrowserSession(reload) {
+    if (endingSession) return;
+    endingSession = true;
+    clearSession();
+    document.cookie = 'csrf_token=; Path=/; SameSite=Strict; Max-Age=0';
+    for (const storage of [localStorage, sessionStorage]) {
+      try {
+        for (let i = storage.length - 1; i >= 0; i--) {
+          const key = storage.key(i);
+          if (key?.startsWith('c12-') && !(storage === localStorage && themeKeys.has(key))) storage.removeItem(key);
+        }
+      } catch {}
+    }
+    if (reload) window.location.replace(window.location.pathname + window.location.search);
+    else endingSession = false;
+  }
+
+  function checkSessionTime() {
+    clearTimeout(sessionTimer);
+    if (!deadline) return;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return endBrowserSession(true);
+    if (remaining <= 300000 && !warningShown) {
+      warningShown = true;
+      if (typeof toast === 'function') toast('Phiên đăng nhập còn tối đa 5 phút. Hãy lưu công việc đang làm.');
+    }
+    sessionTimer = setTimeout(checkSessionTime, warningShown ? remaining : Math.max(1, remaining - 300000));
+  }
+
+  window.addEventListener('focus', checkSessionTime);
+  document.addEventListener('visibilitychange', checkSessionTime);
+  window.addEventListener('storage', event => {
+    if (event.key !== sessionKey || !currentUser) return;
+    const active = storedSession();
+    if (!active) return endBrowserSession(true);
+    if (active.id !== loginSessionId) window.location.reload();
+  });
 
   function report(error) {
     const scope = error?.scope || 'Frontend', code = error?.code || 'CLIENT_ERROR';
@@ -29,6 +74,10 @@ window.C12Api = (() => {
   });
 
   async function request(path, options = {}, retry = true) {
+    if (deadline && deadline <= Date.now() && !path.startsWith('/auth/')) {
+      endBrowserSession(true);
+      throw apiError('Phiên đăng nhập đã hết hạn.', 'Backend', 'AUTH_REQUIRED');
+    }
     const headers = new Headers(options.headers || {});
     if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
     if (options.body && !(options.body instanceof Blob) && !(options.body instanceof ArrayBuffer)) headers.set('Content-Type', 'application/json');
@@ -36,7 +85,7 @@ window.C12Api = (() => {
     const trackedWorkspaceWrite = workspaceSaveProgress && !['GET', 'HEAD', 'OPTIONS'].includes(method) && !path.startsWith('/auth/');
     if (trackedWorkspaceWrite) workspaceSaveProgress.attempted++;
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && path.startsWith('/auth/')) {
-      csrfToken ||= decodeURIComponent(readCookie('csrf_token'));
+      csrfToken = decodeURIComponent(readCookie('csrf_token'));
       if (csrfToken) headers.set('X-CSRF-Token', csrfToken);
     }
     let response;
@@ -44,7 +93,6 @@ window.C12Api = (() => {
     catch (cause) { throw apiError('Không kết nối được API. Kiểm tra dịch vụ backend và tải lại trang.', 'Backend', 'NETWORK_UNAVAILABLE', cause?.message); }
     if (response.status === 401 && retry && path !== '/auth/login' && path !== '/auth/refresh') {
       if (await refresh()) return request(path, options, false);
-      clearSession();
     }
     if (!response.ok) {
       const body = await response.json().catch(() => null), error = body?.error || {};
@@ -58,25 +106,45 @@ window.C12Api = (() => {
 
   async function refresh() {
     if (refreshInFlight) return refreshInFlight;
-    csrfToken = decodeURIComponent(readCookie('csrf_token'));
-    if (!csrfToken) return false;
-    refreshInFlight = (async () => {
+    const previous = storedSession();
+    if (loginSessionId && previous?.id && previous.id !== loginSessionId) {
+      window.location.reload();
+      return false;
+    }
+    if (previous?.deadline <= Date.now()) {
+      endBrowserSession(!!currentUser);
+      return false;
+    }
+    const rotate = async () => {
+      if (endingSession) return false;
+      csrfToken = decodeURIComponent(readCookie('csrf_token'));
+      if (!csrfToken) {
+        if (currentUser) endBrowserSession(true);
+        return false;
+      }
       try {
         const result = await request('/auth/refresh', { method: 'POST', headers: { 'X-CSRF-Token': csrfToken } }, false);
+        if (endingSession) return false;
+        if (loginSessionId && result.data.sessionId !== loginSessionId) {
+          window.location.reload();
+          return false;
+        }
         acceptSession(result.data);
         return true;
-      } catch {
-        clearSession();
+      } catch (error) {
+        if (error.code === 'AUTH_REQUIRED') endBrowserSession(!!currentUser);
         return false;
-      } finally {
-        refreshInFlight = null;
       }
-    })();
+    };
+    refreshInFlight = (navigator.locks ? navigator.locks.request('c12-login-refresh', rotate) : rotate())
+      .finally(() => { refreshInFlight = null; });
     return refreshInFlight;
   }
 
   function clearSession() {
     accessToken = ''; currentUser = null; csrfToken = ''; baseline = null;
+    deadline = 0; loginSessionId = ''; warningShown = false;
+    clearTimeout(sessionTimer);
     socket?.disconnect(); socket = null;
   }
 
@@ -84,6 +152,14 @@ window.C12Api = (() => {
     accessToken = data.accessToken;
     csrfToken = data.csrfToken || decodeURIComponent(readCookie('csrf_token'));
     currentUser = data.user;
+    if (loginSessionId !== data.sessionId) warningShown = false;
+    loginSessionId = data.sessionId || '';
+    deadline = Date.parse(data.sessionExpiresAt) || 0;
+    if (deadline && loginSessionId) {
+      const marker = JSON.stringify({ id: loginSessionId, deadline });
+      try { if (localStorage.getItem(sessionKey) !== marker) localStorage.setItem(sessionKey, marker); } catch {}
+      checkSessionTime();
+    }
     if (socket) socket.auth = { token: accessToken };
     return currentUser;
   }
@@ -93,8 +169,9 @@ window.C12Api = (() => {
     acceptSession(result.data); return currentUser;
   }
   async function logout() {
-    try { await request('/auth/logout', { method: 'POST', body: '{}' }, false); }
-    finally { clearSession(); }
+    const revoke = () => request('/auth/logout', { method: 'POST', body: '{}' }, false);
+    try { await (navigator.locks ? navigator.locks.request('c12-login-refresh', revoke) : revoke()); }
+    finally { endBrowserSession(true); }
   }
   async function changePassword(currentPassword, newPassword) {
     await request('/auth/password', { method: 'PUT', body: JSON.stringify({ currentPassword, newPassword }) }, false);
@@ -163,8 +240,12 @@ window.C12Api = (() => {
   async function loadWorkspace(shouldApply = () => true) {
     if (!currentUser) throw apiError('Đăng nhập để tải dữ liệu.', 'Backend', 'AUTH_REQUIRED');
     const userId = currentUser.id;
-    const [documents, tasks, resources, groups, organization, knowledge, notifications] = await Promise.all([
-      all('/documents'), all('/tasks'), all('/resources'), get('/organization/groups'), request('/organization/people'), all('/knowledge'), all('/notifications')
+    const [documents, tasks, resources, groups, organization, knowledge, notifications, sharedLinks] = await Promise.all([
+      all('/documents'), all('/tasks'), all('/resources'), get('/organization/groups'), request('/organization/people'), all('/knowledge'), all('/notifications'),
+      all('/shared-links').catch(error => {
+        if (error.code === 'NOT_FOUND') return null;
+        throw error;
+      })
     ]);
     const people = organization.data;
     if (currentUser?.id !== userId) throw apiError('Phiên đăng nhập đã thay đổi. Hãy đăng nhập lại.', 'Backend', 'AUTH_REQUIRED');
@@ -189,7 +270,7 @@ window.C12Api = (() => {
     const workspace = {
       version: 7, users, people: people.map(person => ({ ...person, position: person.positionTitle || '', rank: /^[0-3]$/.test(person.graphLevel ?? '') ? Number(person.graphLevel) : 3, type: person.personnelType || 'Cán bộ' })),
       taskGroups: groups.map(group => ({ ...group, archived: false })), tasks: mappedTasks,
-      documents: mappedDocs, docs: mappedDocs, officials: mappedDocs, resourceRecords: mappedResources,
+      documents: mappedDocs, docs: mappedDocs, officials: mappedDocs, resourceRecords: mappedResources, sharedLinks,
       resourceAppendixSchemas, resourcePrivateColumns: [...new Set(mappedResources.flatMap(resource => resource.hardwareColumns.slice(1)))], tableColumns: [], rows: [], schemas: {}, knowledge: knowledge.map(item => ({ ...item, no: item.documentNumber || '', type: item.documentType || '', level: item.issuingLevel || '', agency: item.issuingAgency || '', date: item.issueDate || '', content: item.body || '', relatedDocumentIds: item.relatedDocumentIds || [], related: item.relatedDocumentIds || [], files: item.files || [] })),
       notifications: notifications.map(item => ({ ...item, recipientId: currentUser.id, read: Boolean(item.readAt), title: item.type || 'Thông báo', body: item.message || '', at: item.createdAt, taskId: item.entityType === 'task' ? item.entityId : null })), files: {}, counters: {}, orgAudit: (organization.history || []).slice().reverse(), accountRegistrations: registrations
     };
@@ -315,12 +396,16 @@ window.C12Api = (() => {
     socket = window.io({ auth: { token: accessToken }, transports: ['websocket', 'polling'] });
     const acceptsSocketEvent = window.C12EventGate?.(512) || (() => true);
     const events = ['task.created','task.updated','task.archived','task.restored','task.comment.created','resource.created','resource.updated','resource.archived','resource.restored','document.created','document.updated','document.archived','document.restored','group.created','group.updated','group.archived','group.restored','person.created','person.updated','person.archived','person.restored','knowledge.created','knowledge.updated','knowledge.archived','knowledge.restored','user.created','user.updated','user.approved','user.rejected','user.archived','user.restored','user.password.reset','user.password.changed','user.registered','notification.created','notification.read','file.uploaded','file.archived','file.restored'];
+    events.push('shared-link.created', 'shared-link.updated', 'shared-link.archived');
     events.forEach(name => socket.on(name, payload => {
       if (acceptsSocketEvent(payload?.eventId)) onEvent?.(name, payload);
     }));
     // Re-fetch after initial connect and reconnect so transient/disconnected events cannot leave stale state.
     socket.on('connect', () => onEvent?.('socket.reconnected', null));
-    socket.on('connect_error', () => {});
+    const connection = socket;
+    connection.on('connect_error', async error => {
+      if (error.message === 'AUTH_REQUIRED' && await refresh() && socket === connection) connection.connect();
+    });
   }
 
   return { request, get, post, patch, all, login, logout, changePassword, uploadFile, downloadFile, taskPayload, refresh, loadWorkspace, persistWorkspace, connectSocket,

@@ -9,11 +9,11 @@ Sau mỗi lượt, thực hiện quy trình trong tài liệu đó trước khi 
 
 Người dùng đã yêu cầu chuyển sang Node.js/Express + MySQL 8.4 + Socket.IO + Docker/Nginx. Phase tài liệu được thực hiện trước; chỉ bắt đầu code theo phase sau khi plan ghi nhận phase đó đủ điều kiện. Trong lần chuyển frontend, không dùng/import `c12-workspace-v7` hoặc `c12-local-session` làm nguồn nghiệp vụ/phiên; giữ tùy chọn giao diện cục bộ đã chốt và không xóa các key ngoài ứng dụng.
 
-Các lệnh/test đã được yêu cầu trong plan full-stack; chỉ chạy test/build thuộc phase đang làm và dùng database/volume test tách biệt. Không chạy reset schema/database trong startup thông thường. Dọn mock data được cho phép duy nhất trong schema `c12_internalapp`, theo thao tác riêng có kiểm tra target; không đụng schema khác. Không tự mở rộng destructive scope.
+Chỉ chạy test/build thuộc phase đang làm và dùng database/volume test tách biệt. Mọi lần cập nhật, restart hoặc redeploy phải giữ nguyên tài khoản admin, password hash hiện tại và dữ liệu đã lưu ở mọi bảng. Bootstrap chỉ dùng khi khởi tạo database mới. Dùng migration bảo toàn dữ liệu và giữ volume hiện có; không tạo lại admin, đổi mật khẩu, reseed, reset hoặc dọn dữ liệu khi nâng cấp.
 
 ## Trạng thái source hiện tại
 
-- Lưu trữ link là tính năng frontend lưu cục bộ tại `c12-shared-links-v1` theo SPEC. Khóa này độc lập với workspace và phiên đăng nhập.
+- Lưu trữ link ghi qua API/MySQL và nhận sự kiện Socket.IO. Khóa cũ `c12-shared-links-v1` chỉ dùng để tra cứu; không tự import hoặc xóa.
 
 - `frontend/index.html` là entry SPA HTML/CSS/JavaScript thuần. Root `index.html` là preview tài liệu.
 - Frontend đã tải `frontend/js/core/api-client.js` từ `frontend/index.html`; đăng nhập và tải workspace qua API trong `frontend/js/features/drawers.js`; các luồng ghi gọi API từ adapter `persistWorkspace` và các module task/resource/document. Socket.IO client kết nối qua API client và các view trì hoãn refresh khi có modal/draft đang mở. localStorage còn dùng cho theme, màu chữ và tùy chọn giao diện; không dùng workspace/session cũ làm nguồn nghiệp vụ.
