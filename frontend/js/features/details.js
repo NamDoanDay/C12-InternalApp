@@ -102,12 +102,43 @@ function taskDetailContent(t, current, readonly = false, docContext = '') {
   <section class="surface task-detail-section task-detail-revisions-surface">
   <div class="section-title"><h3>Nhật ký thay đổi</h3></div>
   <div class="change-log">
-    ${current.revisions.slice().reverse().map(r => `<div style="padding:8px 0 8px 12px;border-left:2px solid var(--action);margin-bottom:8px">
-      <strong>${esc(r.action)}</strong>
-      <small style="color:var(--muted);display:block">${esc(revisionSubtitle(r.actorName || userName(r.actorId), r.at))}</small>
-      ${r.changes.map((c, i) => typeof c === 'string' ? `<p class="small">${esc(r.fields?.[i] || c)}</p>` : `<p class="small" style="margin:3px 0">${esc(c.field)}: <span style="text-decoration:line-through;color:var(--muted)">${esc(shortValue(c.old))}</span> → <strong>${esc(shortValue(c.new))}</strong></p>`).join('')}
-    </div>`).join('')}
+    ${current.revisions.slice().reverse().map(taskRevisionCard).join('') || '<span class="muted">Chưa có nhật ký thay đổi.</span>'}
   </div></section>`;
+}
+
+const revisionFieldLabels = {
+  id: 'ID', code: 'Mã công việc', type: 'Loại công việc', title: 'Tiêu đề',
+  status: 'Trạng thái', workflowStatus: 'Trạng thái', description: 'Mô tả',
+  managementGroupId: 'Nhóm quản lý', assigneeIds: 'Người được giao',
+  primaryDocumentId: 'Văn bản', documentId: 'Văn bản', resourceId: 'Tài nguyên',
+  fileIds: 'Tệp đính kèm', startAt: 'Ngày bắt đầu', dueAt: 'Hạn hoàn thành',
+  version: 'Phiên bản', comment: 'Bình luận'
+};
+
+function taskRevisionCard(revision) {
+  const snapshot = Object.hasOwn(revision, 'snapshot') ? revision.snapshot : revision.data;
+  const entries = (revision.changes || []).map((change, index) => {
+    const field = typeof change === 'string' ? change : change.field;
+    const label = Object.hasOwn(revisionFieldLabels, field) ? revisionFieldLabels[field] : revision.fields?.[index] || field;
+    const value = field === 'comment' ? snapshot?.commentId : field === 'documentId'
+      ? snapshot?.documentId ?? snapshot?.primaryDocumentId : snapshot?.[field];
+    const display = value => ['workflowStatus', 'status'].includes(field) ? WF[value] || value : value;
+    const detail = typeof change === 'string'
+      ? esc(value === undefined ? 'Chưa lưu giá trị' : shortValue(display(value)))
+      : `<del class="muted">${esc(shortValue(display(change.old)))}</del> <span aria-hidden="true">→</span> <strong>${esc(shortValue(display(change.new)))}</strong>`;
+    return `<tr><th scope="row">${esc(label)}</th><td>${detail}</td></tr>`;
+  }).join('');
+  return `<article class="task-revision-card">
+    <header class="task-revision-heading">
+      <strong>${esc(revision.action)}</strong>
+      <small class="muted">${esc(revisionSubtitle(revision.actorName || userName(revision.actorId), revision.at))}</small>
+    </header>
+    <div class="task-revision-fields-title">Thông tin thay đổi</div>
+    ${entries ? `<table class="task-revision-fields" aria-label="Thông tin thay đổi">
+      <thead><tr><th scope="col">Trường</th><th scope="col">Giá trị</th></tr></thead>
+      <tbody>${entries}</tbody>
+    </table>` : '<span class="muted">Chi tiết trường cập nhật chưa được lưu.</span>'}
+  </article>`;
 }
 
 function shortValue(v) {
@@ -149,7 +180,12 @@ async function taskDrawer(id, revisionId = '', { live = false } = {}) {
   if (window.C12Api?.authenticated) {
     try {
       const [history, comments] = await Promise.all([C12Api.get(`/tasks/${encodeURIComponent(id)}/history`), C12Api.get(`/tasks/${encodeURIComponent(id)}/comments`)]);
-      current.revisions = history.slice().reverse().map(item => ({ id: item.id, fields: item.fields, action: item.title || item.action, at: item.createdAt, actorName: item.actorName, changes: typeof item.changes === 'string' ? JSON.parse(item.changes) : item.changes || [], data: typeof item.snapshot === 'string' ? JSON.parse(item.snapshot) : item.snapshot || current }));
+      current.revisions = history.slice().reverse().map(item => {
+        const snapshot = typeof item.snapshot === 'string' ? JSON.parse(item.snapshot) : item.snapshot;
+        const changes = typeof item.changes === 'string' ? JSON.parse(item.changes) : item.changes;
+        return { id: item.id, fields: item.fields, action: item.title || item.action, at: item.createdAt,
+          actorName: item.actorName, changes: changes || [], snapshot, data: snapshot || current };
+      });
       current.comments = comments.map(item => ({ id: item.id, text: item.body, at: item.createdAt, authorName: item.authorName }));
     } catch (error) { C12Api.report(error); }
   }

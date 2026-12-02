@@ -1819,10 +1819,54 @@ html.dark {
   flex-direction: column;
   gap: 8px;
 }
-.task-detail-comments-surface article,
-.task-detail-revisions-surface .change-log > div {
+.task-detail-comments-surface article {
   margin: 0 !important;
   border-color: var(--flow-surface-border) !important;
+}
+.task-detail-revisions-surface .change-log {
+  gap: 12px;
+}
+.task-revision-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 24%, var(--flow-surface-border));
+  border-radius: 14px;
+  background: var(--glass-content-bg);
+  overflow-wrap: anywhere;
+}
+.task-revision-heading {
+  display: grid;
+  gap: 4px;
+}
+.task-revision-fields-title {
+  padding-top: 8px;
+  border-top: 1px solid var(--flow-surface-border);
+  font-weight: 600;
+}
+.task-revision-fields {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.task-revision-fields :is(th, td) {
+  padding: 4px 6px;
+  font-size: 12px;
+  line-height: 1.35;
+  border: 1px solid var(--flow-surface-border);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.task-revision-fields thead th {
+  background: var(--glass-control-bg);
+}
+.task-revision-fields thead th:first-child {
+  width: 34%;
+}
+.task-revision-fields tbody th {
+  font-weight: 500;
 }
 
 .resource-v7-form {
@@ -1901,6 +1945,17 @@ html.dark {
   flex-direction: column;
   gap: 8px;
 }
+button:not(:disabled):not([aria-disabled="true"]),
+a[href]:not([aria-disabled="true"]),
+.sidebar :is([data-page], [data-group]):not(:disabled):not([aria-disabled="true"]),
+.kanban-card[data-task] {
+  cursor: pointer;
+}
+
+:is(button, a, [role="button"])[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
 .detail-actions {
   display: flex;
   flex-wrap: wrap;
