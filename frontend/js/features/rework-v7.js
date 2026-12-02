@@ -811,8 +811,8 @@ function resourceTaskCardV7(resource) {
     <label class="field"><span>Mô tả công việc</span><textarea name="resourceTaskDescriptionV7" rows="3" placeholder="Mô tả yêu cầu công việc...">${esc(task.description)}</textarea></label>
     <div class="form-grid"><label class="field"><span>Trạng thái</span><select name="resourceTaskStatusV7">${Object.entries(WF).map(([key, label]) => `<option value="${key}" ${task.status === key ? 'selected' : ''}>${esc(label)}</option>`).join('')}</select></label>
       <label class="field"><span>Nhóm quản lý <b class="required">*</b></span><select name="resourceTaskGroupV7" ${admin() ? '' : 'disabled'}><option value="">Chọn nhóm quản lý</option>${state.taskGroups.filter(g => !g.archived).map(g => `<option value="${g.id}" ${g.id === task.managementGroupId ? 'selected' : ''}>${esc(g.name)} (${esc(g.code)})</option>`).join('')}</select></label>
-      <label class="field"><span>Ngày bắt đầu <b class="required">*</b></span><input type="datetime-local" name="resourceTaskStartV7" required value="${localTime(task.start)}"></label>
-      <label class="field"><span>Hạn hoàn thành <b class="required">*</b></span><input type="datetime-local" name="resourceTaskDueV7" required value="${localTime(task.due)}"></label></div>
+      <label class="field"><span>Ngày bắt đầu <b class="required">*</b></span><input type="date" name="resourceTaskStartV7" required value="${taskScheduleDay(task.start)}"></label>
+      <label class="field"><span>Hạn hoàn thành <b class="required">*</b></span><input type="date" name="resourceTaskDueV7" required value="${taskScheduleDay(task.due)}"></label></div>
     <h3>Người được giao <b class="required">*</b></h3>${admin() ? `<div class="assignee-list-modern">${assigneeChoices(task)}</div>` : `<div class="chip active">${esc(me().name)} (Tự giao cho mình)</div>`}
     <div class="resource-task-custom-table"><div class="toolbar"><h3>Bảng dữ liệu tùy chỉnh</h3><div class="flex gap"><button type="button" class="btn" id="resourceTaskAddColV7">${icon('plus')} Thêm cột</button><button type="button" class="btn" id="resourceTaskAddRowV7">${icon('plus')} Thêm dòng</button></div></div><label class="field"><span>Tên bảng</span><input name="resourceTaskTableNameV7" value="${esc(task.customTable?.name || 'Bảng dữ liệu công việc')}"></label><div class="table-scroll">${renderCustomTableEditor(task)}</div></div>
   </section>`;
@@ -824,7 +824,9 @@ function captureEmbeddedResourceTaskV7(resource) {
   for (const [name, key] of [['resourceTaskTitleV7', 'title'], ['resourceTaskDescriptionV7', 'description'], ['resourceTaskStatusV7', 'status'], ['resourceTaskGroupV7', 'managementGroupId'], ['resourceTaskTableNameV7', 'tableName']]) if (form.elements[name]) {
     if (key === 'tableName') task.customTable.name = form.elements[name].value; else task[key] = form.elements[name].value;
   }
-  for (const name of ['resourceTaskStartV7', 'resourceTaskDueV7']) if (form.elements[name]) task[name === 'resourceTaskStartV7' ? 'start' : 'due'] = form.elements[name].value ? new Date(form.elements[name].value).toISOString() : '';
+  for (const [name, field] of [['resourceTaskStartV7', 'start'], ['resourceTaskDueV7', 'due']]) {
+    if (form.elements[name]) task[field] = taskScheduleTime(form.elements[name].value, field, task[field]);
+  }
   if (admin()) task.assigneeIds = $$('[data-assignee]').filter(input => input.checked).map(input => input.dataset.assignee);
   else task.assigneeIds = [session];
   $$('[data-custom-cell-row]').forEach(input => { const row = task.customTable.rows[+input.dataset.customCellRow]; if (row) row[input.dataset.customCellCol] = input.value });
@@ -840,6 +842,10 @@ function quickResourceDocumentV7(data, files = []) {
   resourceDraftV7.pendingAssetDocument = doc;
   resourceDraftV7.assetDocumentIds = [...new Set([...ids, doc.id])];
   return doc;
+}
+
+function resourceCustomFieldRowV7(f, i) {
+  return `<div class="custom-row"><input data-resource-custom-name-v7="${i}" placeholder="Tên trường" value="${esc(f.name)}"><input data-resource-custom-value-v7="${i}" placeholder="Giá trị" value="${esc(f.value)}"><button type="button" data-resource-custom-del-v7="${i}">×</button></div>`;
 }
 
 function drawResourceFormV7() {
@@ -860,7 +866,7 @@ function drawResourceFormV7() {
       <div class="resource-quick-document-v7" id="resourceQuickDocumentV7" hidden><div class="form-grid"><label class="field"><span>Số văn bản</span><input name="quickDocNoV7"></label><label class="field"><span>Ngày phát hành</span><input name="quickDocDateV7" type="date"></label><label class="field"><span>Cơ quan ban hành</span><input name="quickDocAgencyV7"></label><label class="field"><span>Ghi chú</span><input name="quickDocNoteV7"></label></div><label class="field"><span>Trích yếu</span><textarea name="quickDocSummaryV7"></textarea></label><label class="field"><span>Tệp đính kèm</span><input type="file" id="quickDocFilesV7" multiple></label><button class="btn" type="button" id="resourceQuickDocumentSaveV7">Lưu văn bản vào danh mục và liên kết</button></div></section>
     <section class="surface"><div class="toolbar"><h3>Tệp đính kèm tài nguyên</h3><span class="grow"></span><label class="btn">${icon('upload')} Tải tệp lên<input id="resourceFilesV7" type="file" multiple hidden></label></div>${fileLinks(r.attachments || []) || '<p class="muted">Chưa có tệp đính kèm.</p>'}</section>
     <section class="surface"><div class="toolbar"><h3>Thông tin theo nhóm văn bản</h3><span class="small muted">Cột con chỉ hiển thị trong nhóm số văn bản tương ứng</span></div><p class="small muted">Dùng các nút Thêm cột / Thêm hàng tại bảng Dữ liệu tài nguyên để mở rộng cấu trúc dùng chung.</p>${appendixHtml}</section>
-    <section class="surface"><div class="toolbar"><h3>Trường tùy chỉnh</h3><span class="grow"></span><button class="btn" type="button" id="resourceAddFieldV7">+ Thêm trường</button></div>${r.customFields.map((f, i) => `<div class="custom-row"><input data-resource-custom-name-v7="${i}" placeholder="Tên trường" value="${esc(f.name)}"><input data-resource-custom-value-v7="${i}" placeholder="Giá trị" value="${esc(f.value)}"><button type="button" data-resource-custom-del-v7="${i}">×</button></div>`).join('')}</section>
+    <section class="surface"><div class="toolbar"><h3>Trường tùy chỉnh</h3><span class="grow"></span><button class="btn" type="button" id="resourceAddFieldV7">+ Thêm trường</button></div>${r.customFields.map(resourceCustomFieldRowV7).join('')}</section>
     <section class="surface"><label class="resource-create-task-toggle"><input type="checkbox" name="createTaskV7" ${r.createTask ? 'checked' : ''}> Tạo kèm công việc</label><p class="small muted">Khi bật, tài nguyên và task sẽ được lưu cùng lúc.</p>${resourceTaskCardV7(r)}</section>
     <p class="error" id="resourceErrorV7" role="alert"></p><div class="modal-foot"><button type="button" class="btn" id="resourceCancelV7">Hủy</button><button type="submit" class="btn primary">Lưu tài nguyên</button></div></form>`, true);
   const form = $('#resourceFormV7');
@@ -915,7 +921,21 @@ function drawResourceFormV7() {
   };
   $('#resourceCancelV7').onclick = closeOverlay;
   $('#resourceFilesV7')?.addEventListener('change', async e => { try { r.attachments.push(...await storeFiles(e.target.files)); drawResourceFormV7() } catch (err) { $('#resourceErrorV7').textContent = err.message } });
-  $('#resourceAddFieldV7').onclick = () => { capture(); r.customFields.push({ name: '', value: '' }); drawResourceFormV7() };
+  const addCustom = $('#resourceAddFieldV7');
+  const customSection = addCustom.closest('.surface');
+  addCustom.onclick = () => {
+    capture();
+    const field = { name: '', value: '' };
+    r.customFields.push(field);
+    customSection.insertAdjacentHTML('beforeend', resourceCustomFieldRowV7(field, r.customFields.length - 1));
+  };
+  customSection.addEventListener('click', event => {
+    const button = event.target.closest('[data-resource-custom-del-v7]');
+    if (!button) return;
+    capture();
+    r.customFields.splice(+button.dataset.resourceCustomDelV7, 1);
+    drawResourceFormV7();
+  });
   $('#resourceTaskAddColV7')?.addEventListener('click', () => { capture(); const name = prompt('Nhập tên cột mới:'); if (name?.trim() && !r.taskDraft.customTable.columns.includes(name.trim())) { r.taskDraft.customTable.columns.push(name.trim()); r.taskDraft.customTable.rows.forEach(row => row[name.trim()] = ''); drawResourceFormV7() } });
   $('#resourceTaskAddRowV7')?.addEventListener('click', () => { capture(); const row = {}; r.taskDraft.customTable.columns.forEach((col, i) => row[col] = i ? '' : String(r.taskDraft.customTable.rows.length + 1)); r.taskDraft.customTable.rows.push(row); drawResourceFormV7() });
   $$('[data-del-custom-col]').forEach(button => button.onclick = () => { capture(); const index = +button.dataset.delCustomCol, column = r.taskDraft.customTable.columns[index]; r.taskDraft.customTable.columns.splice(index, 1); r.taskDraft.customTable.rows.forEach(row => delete row[column]); drawResourceFormV7() });
@@ -941,7 +961,6 @@ function drawResourceFormV7() {
       stagingDocument = false; button.disabled = false; submit.disabled = submitDisabled;
     }
   });
-  $$('[data-resource-custom-del-v7]').forEach(b => b.onclick = () => { capture(); r.customFields.splice(+b.dataset.resourceCustomDelV7, 1); drawResourceFormV7() });
 }
 
 function resourceAssetPayloadV7(draft) {

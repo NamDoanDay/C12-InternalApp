@@ -14,6 +14,20 @@ function completeTaskFormSave(message) {
   toast(message);
 }
 
+const taskScheduleDateFormat = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit'
+});
+function taskScheduleDay(value) {
+  const date = value ? new Date(value) : null;
+  return date && Number.isFinite(+date) ? taskScheduleDateFormat.format(date) : '';
+}
+function taskScheduleTime(day, field, previous = '') {
+  if (!day) return '';
+  if (taskScheduleDay(previous) === day) return previous;
+  const time = field === 'start' ? '00:01' : '23:59';
+  return new Date(`${day}T${time}:00+07:00`).toISOString();
+}
+
 function emptyTask() {
   let userGroup = M.personGroup(state, session) || (state.taskGroups[0]?.id || 'g-HT');
   return {
@@ -28,7 +42,7 @@ function emptyTask() {
     agency: '',
     level: 'Địa phương',
     assigneeIds: admin() ? [] : [session],
-    start: '',
+    start: taskScheduleTime(taskScheduleDay(new Date()), 'start'),
     due: '',
     status: 'processing',
     officialIds: [],
@@ -97,6 +111,14 @@ function renderCustomTableEditor(t) {
 // =========================================================
 // YÊU CẦU 5 & 8: FORM TẠO/SỬA CÔNG VIỆC DẠNG RIGHT SIDEBAR DRAWER
 // =========================================================
+function taskCustomFieldRow(c, i) {
+  return `<div class="custom-row">
+              <input data-custom-name="${i}" placeholder="Tên trường" value="${esc(c.name)}">
+              <input data-custom-value="${i}" placeholder="Giá trị" value="${esc(c.value)}">
+              <button type="button" data-custom-remove="${i}" aria-label="Xóa trường">${icon('close')}</button>
+            </div>`;
+}
+
 function renderTaskForm() {
   let t = formTask,
     original = t.id ? taskBy(t.id) : null,
@@ -236,11 +258,11 @@ function renderTaskForm() {
             <h3>Lên lịch thực hiện</h3>
             <label class="field">
               <span>Ngày bắt đầu *</span>
-              <input name="start" type="datetime-local" required value="${localTime(t.start)}" ${lock}>
+              <input name="start" type="date" required value="${taskScheduleDay(t.start)}" ${lock}>
             </label>
             <label class="field">
               <span>Hạn hoàn thành *</span>
-              <input name="due" type="datetime-local" required value="${localTime(t.due)}" ${dueLock}>
+              <input name="due" type="date" required value="${taskScheduleDay(t.due)}" ${dueLock}>
             </label>
             ${dueLock ? '<p class="small muted">Chỉ admin hoặc người tạo task được thay đổi hạn.</p>' : ''}
 
@@ -251,11 +273,7 @@ function renderTaskForm() {
               <h3 style="margin:0">Trường tùy chỉnh</h3>
               <button type="button" class="icon-btn" id="addTaskCustom" aria-label="Thêm trường">${icon('plus')}</button>
             </div>
-            ${t.customFields.map((c, i) => `<div class="custom-row">
-              <input data-custom-name="${i}" placeholder="Tên trường" value="${esc(c.name)}">
-              <input data-custom-value="${i}" placeholder="Giá trị" value="${esc(c.value)}">
-              <button type="button" data-custom-remove="${i}" aria-label="Xóa trường">${icon('close')}</button>
-            </div>`).join('')}
+            ${t.customFields.map(taskCustomFieldRow).join('')}
             </section>
           </aside>
         </div>
@@ -477,15 +495,19 @@ function renderTaskForm() {
     } catch (err) { if(formTask===t)toast(err.message) }
   });
 
-  $('#addTaskCustom')?.addEventListener('click', () => {
+  const addCustom = $('#addTaskCustom');
+  const customSection = addCustom?.closest('.task-custom-fields-section');
+  addCustom?.addEventListener('click', () => {
     capture();
-    t.customFields.push({ id: M.id(), name: '', value: '' });
-    renderTaskForm();
+    const field = { id: M.id(), name: '', value: '' };
+    t.customFields.push(field);
+    customSection.insertAdjacentHTML('beforeend', taskCustomFieldRow(field, t.customFields.length - 1));
   });
-
-  $$('[data-custom-remove]').forEach(b => b.onclick = () => {
+  customSection?.addEventListener('click', event => {
+    const button = event.target.closest('[data-custom-remove]');
+    if (!button) return;
     capture();
-    t.customFields.splice(+b.dataset.customRemove, 1);
+    t.customFields.splice(+button.dataset.customRemove, 1);
     renderTaskForm();
   });
 
@@ -523,7 +545,7 @@ function captureTaskForm() {
   }
   for (let k of ['start', 'due']) {
     let el = f.elements?.[k] || f.querySelector?.(`[name="${k}"]`);
-    if (el && !el.disabled) formTask[k] = el.value ? new Date(el.value).toISOString() : '';
+    if (el && !el.disabled) formTask[k] = taskScheduleTime(el.value, k, formTask[k]);
   }
   if (admin()) {
     let shown = $$('[data-assignee]');

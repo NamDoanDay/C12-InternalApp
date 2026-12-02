@@ -1336,11 +1336,16 @@ html.dark {
 
 /* Center the chart as one compact cluster and keep legend columns close. */
 .task-filters-surface .task-status-chart {
-  width: fit-content;
+  box-sizing: border-box;
+  width: 100%;
   max-width: 100%;
   margin-inline: auto;
   justify-content: center;
   gap: 32px;
+  padding: 12px 16px;
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+  background: var(--glass-content-bg);
 }
 
 .task-filters-surface .task-status-pie {
@@ -1706,8 +1711,20 @@ html.dark {
 .resource-v7-form > .surface .field {
   margin: 0;
 }
-.task-editor-side-section .custom-row {
+.custom-row:has(> input:is([data-custom-name], [data-resource-custom-name-v7])) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
+}
+
+.custom-row > input:is([data-custom-name], [data-custom-value], [data-resource-custom-name-v7], [data-resource-custom-value-v7]) {
+  flex: 0 1 14rem;
+  min-width: 0;
+  text-align: center;
+}
+
+.task-editor-side-section .custom-row {
   margin: 0;
 }
 .task-resource-fields-v7,
@@ -1822,6 +1839,19 @@ html.dark {
   gap: 8px;
   padding: 14px;
   border-right: 1px solid var(--flow-surface-border);
+  min-height: 0;
+  max-height: min(40vh, 320px);
+  overflow: auto;
+}
+.resource-v7-timeline > * {
+  flex-shrink: 0;
+}
+@media (width > 960px) {
+  .resource-v7-timeline {
+    align-self: stretch;
+    contain: size;
+    max-height: none;
+  }
 }
 .resource-v7-timeline > h3 {
   margin: 0 0 4px;
@@ -1871,6 +1901,13 @@ html.dark {
   flex-direction: column;
   gap: 8px;
 }
+.detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
 .resource-v7-snapshot > .detail-actions {
   margin: 0;
 }

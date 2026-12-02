@@ -453,7 +453,12 @@ const activityToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/H
 let calSelectedDate = activityToday();
 let calMonth = Number(calSelectedDate.slice(5, 7)) - 1, calYear = Number(calSelectedDate.slice(0, 4));
 let activityBrowser = null;
-const activityRow = item => `<button type="button" class="btn activity-item" data-activity-id="${esc(item.id)}"><span class="activity-content"><strong>${esc(item.title)}</strong><small>${esc(revisionSubtitle(item.actorName, item.createdAt))}</small></span></button>`;
+function activityInitials(actorName) {
+  return (actorName || '').trim().split(/\s+/u).slice(-2)
+    .map(part => Array.from(part)[0] || '').join('').toLocaleUpperCase('vi') || '?';
+}
+
+const activityRow = item => `<button type="button" class="btn activity-item" data-activity-id="${esc(item.id)}"><span class="activity-avatar" aria-hidden="true">${esc(activityInitials(item.actorName))}</span><span class="activity-content"><strong>${esc(item.title)}</strong><small>${esc(revisionSubtitle(item.actorName, item.createdAt))}</small></span></button>`;
 
 async function refreshActivityWidget() {
   const list = $('#statsActivityList');

@@ -1714,6 +1714,8 @@ input[type="checkbox"] {
 
 .activity-item {
   display: flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
@@ -1739,7 +1741,8 @@ input[type="checkbox"] {
   justify-content: center;
   font-size: 13px;
   font-weight: 700;
-  color: white;
+  background: color-mix(in srgb, var(--action) 23%, var(--glass-control-bg));
+  color: var(--text-primary);
   flex-shrink: 0;
 }
 
@@ -1748,9 +1751,13 @@ input[type="checkbox"] {
   flex-direction: column;
   min-width: 0;
   flex: 1;
+  text-align: left;
 }
 
 .activity-content strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   color: var(--text-contrast-primary);
   line-height: 1.3;
@@ -1759,6 +1766,8 @@ input[type="checkbox"] {
 .activity-content small {
   font-size: 11px;
   color: var(--muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* =========================================================

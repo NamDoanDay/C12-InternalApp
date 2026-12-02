@@ -91,7 +91,7 @@ function taskDetailContent(t, current, readonly = false, docContext = '') {
       </label>
       <button class="btn primary" type="submit" style="margin-top:8px">Gửi bình luận</button>
     </form>
-    <div class="detail-actions" style="margin-top:16px;display:flex;gap:10px">
+    <div class="detail-actions" style="margin-top:16px">
       <button class="btn primary" id="editTaskDetail">${icon('edit')} Chỉnh sửa công việc</button>
       ${admin() || current.creatorId === session ? '<button class="btn danger" id="archiveTaskDetail">Lưu trữ công việc</button>' : ''}
     </div>

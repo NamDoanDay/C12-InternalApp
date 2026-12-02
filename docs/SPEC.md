@@ -50,6 +50,9 @@ Chuẩn thiết kế là **Floating Glassmorphism tối giản**: nền kính v�
 
 ## 3. Quản lý công việc
 
+Lên lịch thực hiện trên form task và task tạo kèm tài nguyên dùng ô chọn ngày. Task mới mặc định bắt đầu hôm nay lúc 00:01. Khi chọn ngày, giờ bắt đầu là 00:01 và hạn là 23:59 theo giờ Việt Nam. Nếu sửa task đã có và giữ nguyên ngày, giữ timestamp đang lưu.
+
+
 ### 3.1 Tạo task
 
 Task thường và task xử lý văn bản đều có title, mô tả, workflow status, nhóm quản lý, assignee cụ thể, lịch thực hiện (start/due), file đính kèm, bảng dữ liệu tùy chỉnh và custom fields. Title, start date, due date và ít nhất một assignee bắt buộc; due không được trước start. User chỉ tạo task giao cho chính mình; admin có thể chọn nhiều người thuộc nhiều nhóm. Bộ lọc nhóm trong picker chỉ giúp tìm người.

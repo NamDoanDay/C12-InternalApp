@@ -252,8 +252,8 @@ test('admin onboarding, linked workspaces, history, and UI states', async ({ pag
     await taskForm.locator('input[name="title"]').fill(title);
     await taskForm.locator('select[name="type"]').selectOption('daily');
     await taskForm.locator('select[name="managementGroupId"]').selectOption(created.groupId);
-    await taskForm.locator('input[name="start"]').fill('2026-11-29T09:00');
-    await taskForm.locator('input[name="due"]').fill('2026-12-02T17:00');
+    await taskForm.locator('input[name="start"]').fill('2026-11-29');
+    await taskForm.locator('input[name="due"]').fill('2026-12-02');
     await taskForm.locator(`[data-assignee="${recipient.id}"]`).check();
     const saved = page.waitForResponse(response => response.url().endsWith('/api/v1/tasks') && response.request().method() === 'POST');
     await taskForm.getByRole('button', { name: 'Tạo công việc' }).click();
@@ -342,8 +342,8 @@ test('admin onboarding, linked workspaces, history, and UI states', async ({ pag
     form = page.getByRole('dialog', { name: 'Tạo tài nguyên' });
     await form.locator('input[name="resourceTaskTitleV7"]').fill(taskTitle);
     await form.locator('select[name="resourceTaskGroupV7"]').selectOption(created.groupId);
-    await form.locator('input[name="resourceTaskStartV7"]').fill('2026-11-29T09:00');
-    await form.locator('input[name="resourceTaskDueV7"]').fill('2026-12-05T17:00');
+    await form.locator('input[name="resourceTaskStartV7"]').fill('2026-11-29');
+    await form.locator('input[name="resourceTaskDueV7"]').fill('2026-12-05');
     await form.locator(`[data-assignee="${created.adminId}"]`).check();
     // Invalidate a selected registration after the draft opened. Asset creation runs before that link validation.
     await page.evaluate(id => C12Api.post(`/documents/${encodeURIComponent(id)}/archive`, {}), temporaryDocument.id);
@@ -773,8 +773,8 @@ test('admin onboarding, linked workspaces, history, and UI states', async ({ pag
     await taskForm.locator('input[name="title"]').fill(`Task draft ${runId}`);
     await taskForm.locator('select[name="type"]').selectOption('daily');
     await taskForm.locator('select[name="managementGroupId"]').selectOption(created.groupId);
-    await taskForm.locator('input[name="start"]').fill('2026-11-29T09:00');
-    await taskForm.locator('input[name="due"]').fill('2026-11-30T17:00');
+    await taskForm.locator('input[name="start"]').fill('2026-11-29');
+    await taskForm.locator('input[name="due"]').fill('2026-11-30');
     const adminAssignee = taskForm.locator(`[data-assignee="${created.adminId}"]`);
     await expect(adminAssignee).toHaveCount(1);
     await adminAssignee.check();
@@ -816,8 +816,8 @@ test('admin onboarding, linked workspaces, history, and UI states', async ({ pag
     await taskForm.locator('input[name="title"]').fill(taskTitle);
     await taskForm.locator('select[name="type"]').selectOption('daily');
     await taskForm.locator('select[name="managementGroupId"]').selectOption(created.groupId);
-    await taskForm.locator('input[name="start"]').fill('2026-11-29T09:00');
-    await taskForm.locator('input[name="due"]').fill('2026-12-08T17:00');
+    await taskForm.locator('input[name="start"]').fill('2026-11-29');
+    await taskForm.locator('input[name="due"]').fill('2026-12-08');
     await taskForm.locator(`[data-assignee="${created.adminId}"]`).check();
     const failTaskReload = route => route.request().method() === 'GET' ? route.abort() : route.continue();
     const taskListRoute = '**/api/v1/tasks?limit=*';
