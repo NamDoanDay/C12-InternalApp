@@ -1,3 +1,4 @@
+import resourceHeader from '../../../../frontend/js/core/resource-header.js';
 import { formatActivityTitle, activityFields } from '../activity/format.js';
 import { isDeepStrictEqual } from 'node:util';
 import { Router } from 'express';
@@ -8,6 +9,7 @@ import { AppError } from '../../http/errors.js';
 import { enqueueOutbox, recordRevision } from '../../db/write-helpers.js';
 import { createTaskInTransaction, validateTaskInput, taskAudience } from '../tasks/routes.js';
 import { defaultAppendixColumns, ensureDefaultAppendixSchema } from './appendix-schema.js';
+import { loadSourceConfiguration, sourceReport, sourceTypes } from './source-configuration.js';
 import { taskScopeSql } from '../tasks/domain.js';
 import { quickAssetDocumentInput, resolveQuickAssetDocument } from '../documents/routes.js';
 
@@ -49,6 +51,23 @@ const resourceInput = z.object({
   if (!value.createTask && value.task) context.addIssue({ code: 'custom', path: ['task'], message: 'Chỉ gửi công việc khi bật tạo kèm công việc.' });
 });
 
+const sourceTypeKey = z.enum(Object.keys(sourceTypes));
+const sourceConfigurationInput = z.object({
+  version: z.number().int().min(0).max(4294967294),
+  types: z.array(z.object({
+    key: sourceTypeKey,
+    enabled: z.boolean(),
+    limit: z.number().min(0).max(Number.MAX_SAFE_INTEGER).nullable().optional()
+  }).strict()).length(Object.keys(sourceTypes).length)
+    .refine(types => new Set(types.map(type => type.key)).size === types.length, 'Mỗi loại tài nguyên phải xuất hiện đúng một lần.')
+}).strict();
+const sourceFilters = z.object({
+  q: z.string().trim().max(180).optional(),
+  documentId: z.union([z.string().max(3700), z.array(z.string().uuid()).max(100)]).optional(),
+  assignedToMe: z.enum(['mine', 'all', 'true', 'false']).optional()
+}).strict();
+const sourceAggregateId = '00000000-0000-4000-8000-000000000001';
+
 export function createResourcesRouter({ pool }) {
   const router = Router();
 
@@ -65,14 +84,86 @@ export function createResourcesRouter({ pool }) {
     } catch (error) { next(error); }
   });
 
+  router.get('/source/configuration', async (_req, res, next) => {
+    try { res.json({ data: await loadSourceConfiguration(pool) }); }
+    catch (error) { next(error); }
+  });
+
+  router.put('/source/configuration', async (req, res, next) => {
+    let connection;
+    try {
+      const input = parse(sourceConfigurationInput, req.body);
+      connection = await pool.getConnection();
+      await connection.beginTransaction();
+      const before = await loadSourceConfiguration(connection, true);
+      if (input.version !== before.version) throw new AppError(409, 'STALE_VERSION', 'Cấu hình tài nguyên nguồn đã thay đổi. Hãy tải lại trước khi lưu.');
+      const types = Object.fromEntries(input.types.map(type => {
+        const previous = before.types.find(item => item.key === type.key);
+        return [type.key, { enabled: type.enabled, limit: type.enabled && type.limit !== undefined ? type.limit : previous.limit }];
+      }));
+      const changes = before.types.filter(type => !isDeepStrictEqual(types[type.key], { enabled: type.enabled, limit: type.limit })).map(type => type.key);
+      if (changes.length || before.version === 0) {
+        await connection.execute('UPDATE resource_source_configuration SET types_json = ?, version = version + 1, updated_by = ?, updated_at = CURRENT_TIMESTAMP(3) WHERE id = 1',
+          [JSON.stringify(types), req.auth.userId]);
+        const after = await loadSourceConfiguration(connection);
+        await recordRevision(connection, { entityType: 'resource_source', entityId: sourceAggregateId, actorId: req.auth.userId, action: 'updated', changes, snapshot: after });
+        await enqueueOutbox(connection, {
+          eventType: 'resource.source.updated', aggregateType: 'resource_source', aggregateId: sourceAggregateId, version: after.version,
+          payload: { id: sourceAggregateId }, requestId: req.id, recipients: await resourceAudience(connection)
+        });
+        await connection.commit();
+        return res.json({ data: after });
+      }
+      await connection.commit();
+      res.json({ data: before });
+    } catch (error) {
+      await connection?.rollback().catch(() => {});
+      next(error);
+    } finally { connection?.release(); }
+  });
+
+  router.get(['/source/summary', '/source/details/:type'], async (req, res, next) => {
+    let connection;
+    try {
+      const query = parse(sourceFilters, req.query);
+      const type = req.params.type ? parse(sourceTypeKey, req.params.type) : undefined;
+      const documentIds = query.documentId ? uuidList(query.documentId) : [];
+      const filters = buildResourceFilters({ query, auth: req.auth }, true);
+      connection = await pool.getConnection();
+      await connection.beginTransaction();
+      const configuration = await loadSourceConfiguration(connection);
+      const [rows] = await connection.execute(
+        `SELECT r.* FROM resources r WHERE ${filters.sql} ORDER BY r.unit_name, r.managing_agency, r.system_name, r.id`, filters.values
+      );
+      const records = [];
+      for (let i = 0; i < rows.length; i += 200) {
+        records.push(...await hydrateResources(connection, rows.slice(i, i + 200)));
+      }
+      const report = sourceReport(records, configuration, documentIds, type);
+      await connection.commit();
+      res.json({ data: report });
+    } catch (error) {
+      await connection?.rollback().catch(() => {});
+      next(error);
+    } finally { connection?.release(); }
+  });
+
   router.get('/export.xlsx', async (req, res, next) => {
     try {
-      const filters = buildResourceFilters(req);
+      const filters = buildResourceFilters(req, true);
       const [rows] = await pool.execute(`SELECT r.* FROM resources r WHERE ${filters.sql} ORDER BY r.unit_name, r.managing_agency, r.system_name`, filters.values);
       const records = await hydrateResources(pool, rows);
       const workbook = new ExcelJS.Workbook();
-      const sheet = workbook.addWorksheet('Dữ liệu tài nguyên', { views: [{ state: 'frozen', ySplit: 2 }] });
-      const appendixDocs = uniqueDocs(records);
+      const documentIds = req.query.documentId ? new Set(uuidList(req.query.documentId)) : null;
+      const [documents] = await pool.execute(`SELECT d.id, d.document_type, d.document_number, s.columns_json
+        FROM documents d LEFT JOIN resource_appendix_schemas s ON d.id = s.document_id
+        WHERE d.archived_at IS NULL AND d.document_type = 'Công văn' ORDER BY d.issue_date DESC, d.created_at DESC, d.id`);
+      const appendixDocs = documents.filter(doc => !documentIds || documentIds.has(doc.id)).map(doc => ({
+        id: doc.id, label: `${doc.document_type} ${doc.document_number || ''}`.trim(),
+        columns: doc.columns_json ?? defaultAppendixColumns(doc.document_number)
+      }));
+      const header = resourceHeader(appendixDocs);
+      const sheet = workbook.addWorksheet('Dữ liệu tài nguyên', { views: [{ state: 'frozen', ySplit: header.depth }] });
       const directColumns = [...new Set(records.flatMap(record => record.directColumns || []))];
       const customFieldNames = [...new Set(records.flatMap(record => (record.customFields || []).map(field => field.label)))];
       const fixed = [
@@ -100,20 +191,20 @@ export function createResourcesRouter({ pool }) {
         }))
       }));
       const totalColumns = columnSpecs.length + appendixGroups.reduce((total, group) => total + group.columns.length, 0);
-      const top = Array(totalColumns).fill(''), sub = Array(totalColumns).fill('');
-      let col = 1;
-      columnSpecs.forEach(spec => { top[col - 1] = spec.header; col++; });
-      const appendixRanges = [];
-      for (const group of appendixGroups) {
-        if (!group.columns.length) continue;
-        const start = col;
-        top[start - 1] = `${group.doc.documentType || 'Văn bản'} ${group.doc.documentNumber || ''}`.trim();
-        group.columns.forEach(spec => { sub[col - 1] = spec.header; col++; });
-        appendixRanges.push({ start, end: col - 1, docId: group.doc.id });
-      }
-      sheet.addRow(top); sheet.addRow(sub);
-      columnSpecs.forEach((spec, index) => { if (spec.verticallyMerged) sheet.mergeCells(1, index + 1, 2, index + 1); });
-      for (const range of appendixRanges) if (range.end > range.start) sheet.mergeCells(1, range.start, 1, range.end);
+      for (let index = 0; index < header.depth; index++) sheet.addRow([]);
+      columnSpecs.forEach((spec, index) => {
+        sheet.getCell(1, index + 1).value = spec.header;
+        sheet.mergeCells(1, index + 1, header.depth, index + 1);
+      });
+      header.rows.forEach((cells, index) => {
+        for (const cell of cells) {
+          const row = index + 1, column = columnSpecs.length + cell.column + 1;
+          sheet.getCell(row, column).value = cell.label;
+          if (cell.rowSpan > 1 || cell.colSpan > 1) {
+            sheet.mergeCells(row, column, row + cell.rowSpan - 1, column + cell.colSpan - 1);
+          }
+        }
+      });
 
       const flatRows = records.flatMap((resource, recordIndex) => {
         const sharedCount = Math.max(1, resource.directRows?.length || 0, ...resource.registeredDocuments.map(doc => {
@@ -125,7 +216,7 @@ export function createResourcesRouter({ pool }) {
         return [...shared, ...privateRows];
       });
       const normalize = value => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
-      const startRow = 3;
+      const startRow = header.depth + 1;
       const seenResourceIds = new Set();
       for (const rowData of flatRows) {
         const resource = rowData.resource;
@@ -167,15 +258,16 @@ export function createResourcesRouter({ pool }) {
         start = end;
       }
 
-      for (const row of [sheet.getRow(1), sheet.getRow(2)]) {
+      const headerRows = Array.from({ length: header.depth }, (_, index) => sheet.getRow(index + 1));
+      for (const row of headerRows) {
         row.font = { bold: true, color: { argb: 'FF172033' } };
         row.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
         row.height = row.number === 1 ? 24 : 36;
       }
       sheet.getRow(1).eachCell(cell => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7EEF8' } }; });
-      sheet.getRow(2).eachCell(cell => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F6FC' } }; });
+      headerRows.slice(1).forEach(row => row.eachCell(cell => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F6FC' } }; }));
       for (let index = 1; index <= totalColumns; index++) {
-        const values = [sheet.getRow(1).getCell(index).value, sheet.getRow(2).getCell(index).value, ...flatRows.map((_, rowIndex) => sheet.getRow(startRow + rowIndex).getCell(index).value)].map(value => String(value ?? ''));
+        const values = [...headerRows.map(row => row.getCell(index).value), ...flatRows.map((_, rowIndex) => sheet.getRow(startRow + rowIndex).getCell(index).value)].map(value => String(value ?? ''));
         const widths = values.map(value => Math.min(46, value.split('\n').reduce((max, part) => Math.max(max, part.length), 0) + 2));
         sheet.getColumn(index).width = Math.min(48, Math.max(10, ...widths));
       }
@@ -523,16 +615,20 @@ export function createResourcesRouter({ pool }) {
   return router;
 }
 
-function buildResourceFilters(req) {
+function buildResourceFilters(req, registrationOnly = false) {
   const where = ['r.archived_at IS NULL']; const values = [];
   const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 180) : '';
-  if (q) { where.push('(r.unit_name LIKE ? OR r.managing_agency LIKE ? OR r.system_name LIKE ?)'); values.push(...Array(3).fill(`%${q}%`)); }
+  if (q) {
+    where.push("(r.unit_name LIKE ? ESCAPE '!' OR r.managing_agency LIKE ? ESCAPE '!' OR r.system_name LIKE ? ESCAPE '!')");
+    const term = q.replace(/[!%_]/g, '!$&');
+    values.push(...Array(3).fill(`%${term}%`));
+  }
   if (req.query.documentId) {
     const ids = uuidList(req.query.documentId);
-    where.push(`EXISTS (SELECT 1 FROM resource_document_links l WHERE l.resource_id = r.id AND l.ended_at IS NULL AND l.document_id IN (${ids.map(() => '?').join(',')}))`); values.push(...ids);
+    where.push(`EXISTS (SELECT 1 FROM resource_document_links l WHERE l.resource_id = r.id AND l.ended_at IS NULL ${registrationOnly ? "AND l.link_type = 'registration'" : ''} AND l.document_id IN (${ids.map(() => '?').join(',')}))`); values.push(...ids);
   }
   if (req.query.assignedToMe === 'true' || req.query.assignedToMe === 'mine') {
-    where.push(`EXISTS (SELECT 1 FROM task_resource_links tr JOIN task_assignees ta ON ta.task_id = tr.task_id AND ta.ended_at IS NULL WHERE tr.resource_id = r.id AND tr.ended_at IS NULL AND ta.user_id = ?)`); values.push(req.auth.userId);
+    where.push(`EXISTS (SELECT 1 FROM task_resource_links tr JOIN task_assignees ta ON ta.task_id = tr.task_id AND ta.ended_at IS NULL WHERE tr.resource_id = r.id AND tr.ended_at IS NULL AND ta.user_id = ? ${registrationOnly ? 'AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = tr.task_id AND t.archived_at IS NULL)' : ''})`); values.push(req.auth.userId);
   } else if (req.query.assignedToMe && !['false', 'all'].includes(req.query.assignedToMe)) throw new AppError(400, 'BAD_REQUEST', 'Bộ lọc phạm vi không hợp lệ.');
   return { sql: where.join(' AND '), values };
 }
@@ -772,16 +868,6 @@ async function resourceAudience(connection) {
   return rows.map(row => row.id);
 }
 
-function uniqueDocs(records) {
-  const docs = new Map();
-  for (const record of records) for (const linked of record.registeredDocuments) {
-    const app = record.appendices[linked.id];
-    const prior = docs.get(linked.id) || { ...linked, columns: [] };
-    prior.columns = [...new Set([...prior.columns, ...(app?.columns || defaultExcelColumns(linked.documentNumber))])]; docs.set(linked.id, prior);
-  }
-  return [...docs.values()];
-}
-function defaultExcelColumns(number) { return defaultAppendixColumns(number); }
 function pickColumns(row, columns) { return Object.fromEntries(columns.map(column => [column, row[column] ?? ''])); }
 function cleanCell(value) { if (value == null || value === '—') return ''; if (typeof value === 'object') return JSON.stringify(value); return String(value).replace(/<[^>]*>/g, '').trim(); }
 function relationChanges(before, after) {

@@ -1,3 +1,5 @@
+param([string]$SpecFilter = 'application.spec.js')
+
 $ErrorActionPreference = 'Stop'
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -63,7 +65,9 @@ try {
   if (Test-Path -LiteralPath $chrome) { $env:PLAYWRIGHT_CHROME_PATH = $chrome }
   Push-Location $repo
   try {
-    & npx playwright test --config tests/e2e/playwright.config.js
+    $playwrightArgs = @('playwright', 'test', '--config', 'tests/e2e/playwright.config.js')
+    if ($SpecFilter) { $playwrightArgs += $SpecFilter }
+    & npx @playwrightArgs
     if ($LASTEXITCODE -ne 0) { throw "Playwright E2E failed with exit code $LASTEXITCODE." }
   } finally { Pop-Location }
 } finally {

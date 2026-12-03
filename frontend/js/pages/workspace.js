@@ -192,7 +192,23 @@ function seedTaskDemo() {
 // =========================================================
 render = function () {
   if (!me()) return originalRender();
+  const resourcePanel = $('#resourcePanel');
+  const allocationLayout = $('.allocation-layout');
+  const scrollAreas = page === 'resources' ? [resourcePanel?.querySelector('.table-scroll')]
+    : page === 'actual-allocations' ? Array.from(allocationLayout?.querySelectorAll('.allocation-scroll') || []) : [];
+  const offsets = scrollAreas.map(area => [area?.scrollLeft || 0, area?.scrollTop || 0]);
+  const fullscreen = resourcePanel?.classList.contains('fullscreen');
+  const resourceSearchFocused = document.activeElement === $('#resourceSearchV7') && !!$('#resourceSearchV7');
+  const caret = resourceSearchFocused ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
   originalRender();
+  if (page === 'resources' && fullscreen) $('#resourcePanel')?.classList.add('fullscreen');
+  const nextAreas = page === 'resources' ? [$('#resourcePanel .table-scroll')] : Array.from($$('.allocation-scroll'));
+  nextAreas.forEach((area, index) => { if (area && offsets[index]) area.scrollTo(...offsets[index]); });
+  if (caret) {
+    const search = $('#resourceSearchV7');
+    search?.focus({ preventScroll: true });
+    search?.setSelectionRange(...caret);
+  }
 
   // Navigation menu: "For you (Công việc)"
   let navGroup = $('[data-group=resource]');
@@ -211,7 +227,7 @@ render = function () {
   // Ensure personal theme applied
   applyPersonalTheme();
   bindWorkspace();
-  if (page === 'resources') bindSourceDemo();
+  if (page === 'resources') bindResourceSource();
   if (page === 'actual-allocations') bindActualAllocationWorkspace();
   if (page === 'shared-links') bindSharedLinks();
   syncNav();

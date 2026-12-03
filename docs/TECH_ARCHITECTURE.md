@@ -51,3 +51,7 @@ Frontend Thống kê gọi API Activity theo ngày Việt Nam. Drawer dùng cùn
 ### Kiến trúc tài nguyên nguồn dự kiến
 
 Cấu hình nguồn dùng chung sẽ lưu ở MySQL. API tổng hợp theo loại và phạm vi lọc, tái sử dụng định danh hàng cấp phát. Schema mới được cố định vào thời điểm tạo công văn. Xem [kế hoạch](implementation_update_main_resource_plan.md).
+
+### Tài nguyên nguồn Phase 2
+
+Migration `013_resource_source_configuration.sql` bổ sung cấu hình dùng chung có version và người cập nhật. Hạn mức theo khóa loại trong JSON do API kiểm tra. Chỉ khởi tạo dòng kỹ thuật version 0. REST đặt trong module resources. Tạo công văn từ danh mục hay task đọc cấu hình trong transaction tạo văn bản và chốt schema cột riêng cho công văn mới. Lịch sử dùng entity_revisions và realtime dùng outbox hiện hữu. Phase 3 nối frontend với API cấu hình/báo cáo và `resource.source.updated`. Báo cáo cập nhật vùng biểu đồ và drawer chỉ đọc. Workspace xử lý sự kiện nghiệp vụ theo cơ chế trì hoãn render khi drawer đang mở. `frontend/js/core/resource-header.js` cung cấp mô hình header chung cho bảng và workbook phía backend.

@@ -13,7 +13,7 @@ if (typeof upgradeHeader !== 'undefined') upgradeHeader = function () { };
 let catalogTypeFilter = 'all', catalogSearchV7 = '', resourceSearchV7 = '', resourceDraftV7, resourceTimelineV7 = '', resourceSaveInFlightV7 = false, resourceSaveNeedsReloadV7 = false;
 const catalogTypesV7 = V7.DOCUMENT_TYPES;
 const normV7 = value => String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('vi');
-const resourceCellV7 = (value, label = '') => `<span class="resource-cell-value"${label ? ` title="${esc(label)}"` : ''}>${esc(value || '—')}</span>`;
+const resourceCellV7 = (value, label = '') => `<span class="resource-cell-value"${label ? ` title="${esc(label)}"` : ''}>${esc(value == null || value === '' ? '—' : value)}</span>`;
 const resourceRowsV7 = record => record.hardwareRows?.length ? record.hardwareRows : [{ STT: '1' }];
 const resourceSharedRowCountV7 = record => Math.max(resourceRowsV7(record).length, record.sharedHardwareRowCount || 0, ...(record.registeredDocumentIds || []).map(id => record.documentAppendices?.[id]?.rows?.length || 0), 1);
 const resourceDisplayRowsV7 = (record, docIds) => [...Array.from({ length: resourceSharedRowCountV7(record) }, (_, i) => ({ i, kind: 'shared' })), ...docIds.flatMap(id => (record.documentAppendices?.[id]?.privateRows || []).map((data, privateIndex) => ({ i: privateIndex, privateIndex, data, kind: 'private', docId: id })))];
@@ -289,25 +289,37 @@ function migrateResourceColumnsV7() {
 }
 
 // The prior task-linked projection is replaced by records owned by the resource workspace.
+function renderResourceHeader(groups, fixed, renderCell) {
+  const { depth, rows } = window.C12ResourceHeader(groups);
+  return `<thead>${rows.map((cells, index) => `<tr>${index === 0 ? fixed.map(([name, css]) =>
+    `<th rowspan="${depth}"${css ? ` class="${css}"` : ''}>${name}</th>`).join('') : ''}
+    ${cells.map(renderCell).join('')}</tr>`).join('')}</thead>`;
+}
+
+function filteredResourcesV7() {
+  const searchText = value => String(value).toLocaleLowerCase('vi').normalize('NFD')
+    .replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+  const query = searchText(resourceSearchV7.trim().slice(0, 180));
+  return state.resourceRecords.filter(record =>
+    (!resourceFilters.self || linkedResourceTasksV7(record).some(task => !task.archived && (task.assigneeIds || []).includes(session)))
+    && (!resourceFilters.documents?.length || resourceFilters.documents.some(id => (record.registeredDocumentIds || []).includes(id)))
+    && (!query || [record.unit, record.agency, record.system].some(value => searchText(value).includes(query)))
+  ).sort((a, b) => a.unit.localeCompare(b.unit, 'vi') || a.agency.localeCompare(b.agency, 'vi') || a.system.localeCompare(b.system, 'vi'));
+}
+
 resourcesWorkspace = function () {
   state.resourceRecords ||= [];
   if (migrateResourceColumnsV7()) window.C12SaveV5?.();
   const filterDocs = state.documents.filter(doc => !doc.archived && (doc.documentType || doc.type) === 'Công văn');
 
-  let records = state.resourceRecords.filter(record => {
-    if (resourceFilters.self && !linkedResourceTasksV7(record).some(task => (task.assigneeIds || []).includes(session))) return false;
-    if (resourceFilters.documents?.length && !resourceFilters.documents.some(id => [...(record.registeredDocumentIds || []), ...resourceDocumentIdsV7(record)].includes(id))) return false;
-    if (!resourceSearchV7) return true;
-    const q = resourceSearchV7.toLocaleLowerCase('vi');
-    return `${record.unit} ${record.agency} ${record.system}`.toLocaleLowerCase('vi').includes(q);
-  }).sort((a, b) => (a.order || 9999) - (b.order || 9999) || a.unit.localeCompare(b.unit, 'vi') || a.agency.localeCompare(b.agency, 'vi') || a.system.localeCompare(b.system, 'vi'));
+  const records = filteredResourcesV7();
 
   const registrationFilterActive = !!resourceFilters.documents?.length;
   const appendixDocs = filterDocs.filter(doc => !registrationFilterActive || resourceFilters.documents.includes(doc.id));
   const appendixGroups = appendixDocs.map(doc => {
     const linkedRecords = state.resourceRecords.filter(record => (record.registeredDocumentIds || []).includes(doc.id));
     const canManageSchema = admin() || linkedRecords.every(canEditResourceV7);
-    return { doc, columns: resourceDocColumnsV7(doc.id, records), canManageSchema };
+    return { doc, label: `${doc.documentType || 'Văn bản'} ${doc.no || ''}`.trim(), columns: resourceDocColumnsV7(doc.id, records), canManageSchema };
   });
 
   const flatRows = records.flatMap((record, ri) => {
@@ -370,10 +382,18 @@ resourcesWorkspace = function () {
         <label class="field resource-self-filter"><span>Phạm vi</span><select id="resourceSelfV7"><option value="all" ${resourceFilters.self ? '' : 'selected'}>Tất cả</option><option value="mine" ${resourceFilters.self ? 'selected' : ''}>Được giao cho tôi</option></select></label>
         ${resourceSearchV7 || resourceFilters.documents?.length || resourceFilters.self ? '<button class="btn text" id="clearResourceV7">Xóa bộ lọc</button>' : ''}
       </div>
-      ` + sourceDemoPanel(records, appendixGroups) +
+      ` + sourceResourcePanel() +
     `<section class="surface resource-v7-panel" id="resourcePanel">
       <div class="toolbar"><strong>Tài nguyên cấp phát theo công văn</strong><span class="badge-count">${records.length} hệ thống</span><span class="grow"></span><button class="btn" id="exportResourceExcelV7" ${records.length ? '' : 'disabled'}>${icon('download')} Xuất Excel</button>${ib('expand', 'fullscreen', 'Phóng to hoặc thu nhỏ bảng')}</div>
-      <div class="table-scroll"><table class="data-table resource-v7-table"><thead><tr><th rowspan="2" class="col-action">Thao tác</th><th rowspan="2" class="col-stt">STT</th><th rowspan="2" class="col-unit">Tên đơn vị</th><th rowspan="2" class="col-agency">Cơ quan quản lý</th><th rowspan="2" class="col-system">Hệ thống</th><th rowspan="2" class="col-docs">Công văn đăng ký</th><th rowspan="2" class="col-asset-docs">Văn bản cấp tài nguyên</th><th rowspan="2" class="col-task-links">Công việc (Task)</th>${appendixGroups.filter(group => group.columns.length).map(({ doc, columns }) => `<th colspan="${columns.length}" class="th-doc-group ${doc.no === '952' ? 'th-doc-952' : doc.no === '4651' ? 'th-doc-4651' : 'th-doc-other'}">${esc(doc.documentType || 'Văn bản')} ${esc(doc.no || '')}</th>`).join('')}</tr><tr>${appendixGroups.flatMap(({ doc, columns, canManageSchema }) => columns.map(c => `<th class="th-sub ${doc.no === '952' ? 'th-sub-952' : doc.no === '4651' ? 'th-sub-4651' : 'th-sub-other'}" title="${esc(c)}"><span class="resource-v7-column-heading">${esc(formatShortHeader(c))}${canManageSchema ? `<button type="button" class="resource-v7-delete-column" data-resource-delete-col-v7="${esc(doc.id)}" data-resource-delete-col-name-v7="${esc(c)}" aria-label="Xóa cột ${esc(c)} khỏi ${esc(doc.no || doc.documentType)}" title="Xóa cột này">${icon('close')}</button>` : ''}</span></th>`)).join('')}</tr></thead><tbody>
+      <div class="table-scroll"><table class="data-table resource-v7-table">${renderResourceHeader(appendixGroups, [
+        ['Thao tác', 'col-action'], ['STT', 'col-stt'], ['Tên đơn vị', 'col-unit'], ['Cơ quan quản lý', 'col-agency'],
+        ['Hệ thống', 'col-system'], ['Công văn đăng ký', 'col-docs'], ['Văn bản cấp tài nguyên', 'col-asset-docs'], ['Công việc (Task)', 'col-task-links']
+      ], ({ group: { doc, canManageSchema }, name, label, rowSpan, colSpan }) => {
+        const tone = doc.no === '952' ? '952' : doc.no === '4651' ? '4651' : 'other';
+        const span = `rowspan="${rowSpan}" colspan="${colSpan}"`;
+        if (!name) return `<th ${span} scope="colgroup" class="th-doc-group th-doc-${tone}">${esc(label)}</th>`;
+        return `<th ${span} scope="col" class="th-sub th-sub-${tone}" title="${esc(name)}"><span class="resource-v7-column-heading">${esc(label === name ? formatShortHeader(name) : label)}${canManageSchema ? `<button type="button" class="resource-v7-delete-column" data-resource-delete-col-v7="${esc(doc.id)}" data-resource-delete-col-name-v7="${esc(name)}" aria-label="Xóa cột ${esc(name)} khỏi ${esc(doc.no || doc.documentType)}" title="Xóa cột này">${icon('close')}</button>` : ''}</span></th>`;
+      })}<tbody>
         ${flatRows.map((entry, at) => {
       const { record, ri, i, kind, docId, privateIndex, unit, agency, system, stt } = entry;
       const unitSpan = getUnitSpan(at);
@@ -1182,18 +1202,10 @@ function bindV7() {
   $('#addProjectionColumnBottom')?.addEventListener('click', () => chooseResourceTableActionV7('column'));
   $('#addResourceRowsV7')?.addEventListener('click', () => chooseResourceTableActionV7('row'));
   $('#exportResourceExcelV7')?.addEventListener('click', async () => {
-    const recs = state.resourceRecords.filter(record => {
-      if (resourceFilters.self && !linkedResourceTasksV7(record).some(task => (task.assigneeIds || []).includes(session))) return false;
-      if (resourceFilters.documents?.length && !resourceFilters.documents.some(id => [...(record.registeredDocumentIds || []), ...resourceDocumentIdsV7(record)].includes(id))) return false;
-      return !resourceSearchV7 || `${record.unit} ${record.agency} ${record.system}`.toLocaleLowerCase('vi').includes(resourceSearchV7.toLocaleLowerCase('vi'));
-    }).sort((a, b) => a.unit.localeCompare(b.unit, 'vi') || a.agency.localeCompare(b.agency, 'vi') || a.system.localeCompare(b.system, 'vi'));
+    const recs = filteredResourcesV7();
     if (!recs.length) return toast('Không có dữ liệu phù hợp để xuất Excel.');
     if (window.C12Api?.authenticated) {
-      const params = new URLSearchParams();
-      if (resourceSearchV7) params.set('q', resourceSearchV7);
-      (resourceFilters.documents || []).forEach(id => params.append('documentId', id));
-      if (resourceFilters.self) params.set('assignedToMe', 'true');
-      try { await C12Api.downloadFile(`/resources/export.xlsx?${params}`, 'Du_lieu_tai_nguyen.xlsx'); toast(`Đã xuất ${recs.length} dòng tài nguyên.`); }
+      try { await C12Api.downloadFile(`/resources/export.xlsx?${resourceSourceQuery()}`, 'Du_lieu_tai_nguyen.xlsx'); toast(`Đã xuất ${recs.length} hệ thống.`); }
       catch (error) { C12Api.report(error); }
       return;
     }

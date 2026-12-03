@@ -235,3 +235,17 @@ Nếu upload báo FILE_STORAGE_UNAVAILABLE, kiểm tra trạng thái Ubuntu và 
 ### Calendar và Activity khi nâng cấp
 
 Backend áp dụng migration 011 lên lịch sử hiện có. Triển khai frontend cùng backend để widget, drawer và hai timeline dùng API hiện hành. Kiểm ngày theo Asia/Ho_Chi_Minh và xác nhận kết nối Socket.IO khi widget chưa phản ánh thay đổi. Xem [kết quả nghiệm thu](testing-status.md).
+
+## Triển khai Tài nguyên nguồn
+
+Đóng gói backend từ root repository bằng `backend/Dockerfile`. Image chứa migration `013_resource_source_configuration.sql` và mô hình header dùng chung từ `frontend/js/core/resource-header.js`. Phát hành frontend cùng bản backend để giao diện dùng đúng API cấu hình, tổng hợp, chi tiết và sự kiện `resource.source.updated`.
+
+```powershell
+docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
+docker compose --env-file .env -f deploy/docker-compose.yml ps
+docker compose --env-file .env -f deploy/docker-compose.yml logs --tail 80 backend
+```
+
+Giữ volume MySQL, dữ liệu nghiệp vụ và tài khoản quản trị hiện tại. Migration 013 chỉ bổ sung bảng cấu hình và dòng kỹ thuật version 0. Công văn, schema phụ lục và ghi chú cấp phát cũ được giữ. Version 0 tiếp tục sinh schema mặc định hiện hành cho công văn mới. Cấu hình đầu tiên được nhập từ nút bánh răng **Tài nguyên nguồn** sau khi đã đăng nhập.
+
+Kiểm backend healthy, sau đó mở **Quản lý tài nguyên** và xác nhận card tải được, bộ lọc công văn đồng bộ với Excel và Nginx chuyển tiếp kết nối `/socket.io/`. Nếu card trả `NOT_FOUND` sau cập nhật frontend, kiểm image backend đã được build và service đã chạy với image mới. Nếu backend báo lỗi migration, giữ volume và kiểm log trước khi chạy lại. [Hợp đồng API](API_CONTRACT.md#tài-nguyên-nguồn) và [kết quả QA](testing-status.md).

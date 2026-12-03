@@ -21,3 +21,9 @@ Updated: 30/11/2026. Entries record bugs and coverage gaps from the Phase 3–7 
 - MINIO-QA-WSL · Triển khai · Major · Tái kiểm QA PASS 03/12/2026. Stack QA không tải được vì tiến trình Ubuntu WSL đã dừng, dẫn tới FILE_STORAGE_UNAVAILABLE. Giữ WSL chạy suốt lượt QA khôi phục kết nối. Kiểm sau reboot Windows còn mở và được ghi SKIP.
 
 - 03/12/2026 · Lưu hồ sơ Calendar và MinIO. Hai plan đã hoàn thành và test riêng đã PASS được dọn sau khi giữ mã ca, mã lượt và phạm vi trong [trạng thái kiểm thử](testing-status.md). Các lỗi cũ và mục SKIP tiếp tục được theo dõi.
+
+- RESOURCE-SOURCE-TASK-01 · Backend · Major · Verified 03/12/2026. POST tạo task xử lý văn bản kèm công văn mới trả 500 trong lượt QA `c12-e2e-it-2a251b2ed7` do gọi helper người nhận chưa định nghĩa. Task dùng chung hàm tạo văn bản với danh mục, giữ transaction và loại revision. Tái kiểm `c12-e2e-it-7995548ade` xác nhận 201 và schema phụ lục đúng cấu hình.
+
+- RESOURCE-SOURCE-P4-THEME-QA · QA · Minor · Verified 03/12/2026. Playwright lượt `c12-e2e-f635855d2273` chờ nút đổi theme khi header đã ẩn nút tại 390px. Chuyển theme ở desktop trước khi kiểm viewport 390px cho từng chế độ. Lượt `c12-e2e-3080052d9339` PASS. Hành vi header hiện tại được giữ.
+
+- RESOURCE-SOURCE-ROLLOUT-01 · Triển khai · Major · Verified 03/12/2026. Frontend trên cổng 8080 gọi API Tài nguyên nguồn mới trong khi image backend đang chạy chưa có ba route. Xác nhận từ OpenAPI trong container, build và recreate riêng backend, sau đó restart Nginx. OpenAPI qua Nginx đã trả đủ ba route, backend healthy và đọc được cấu hình MySQL version 0 với tám loại. Container và volume MySQL được giữ nguyên. Chưa kiểm lại thao tác với phiên đăng nhập của người dùng.

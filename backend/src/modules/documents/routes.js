@@ -5,7 +5,7 @@ import { AppError } from '../../http/errors.js';
 import { enqueueOutbox, recordRevision } from '../../db/write-helpers.js';
 import { DOCUMENT_TYPES, normalizeDocumentNumber } from './types.js';
 import { requireAdmin } from '../../middleware/auth.js';
-import { ensureDefaultAppendixSchema } from '../resources/appendix-schema.js';
+import { defaultAppendixColumns, ensureDefaultAppendixSchema } from '../resources/appendix-schema.js';
 
 const optionalText = max => z.string().trim().max(max).nullable().optional();
 const documentInput = z.object({
@@ -31,11 +31,12 @@ export function createDocumentsRouter({ pool }) {
       const whereSql = where.join(' AND ');
       const [[countRows], [rows]] = await Promise.all([
         pool.execute(`SELECT COUNT(*) AS total FROM documents WHERE ${whereSql}`, values),
-        pool.execute(`SELECT id, document_type, document_number, issue_date, effective_date, issuing_agency, summary, note, version, created_at, updated_at
-          FROM documents WHERE ${whereSql} ORDER BY issue_date DESC, created_at DESC LIMIT ? OFFSET ?`, [...values, paging.limit, paging.offset])
+        pool.execute(`SELECT id, document_type, document_number, issue_date, effective_date, issuing_agency, summary, note, version, created_at, updated_at,
+          (SELECT columns_json FROM resource_appendix_schemas WHERE document_id = documents.id) AS appendix_columns
+          FROM documents WHERE ${whereSql} ORDER BY issue_date DESC, created_at DESC, id LIMIT ? OFFSET ?`, [...values, paging.limit, paging.offset])
       ]);
       const files = await loadDocumentFiles(pool, rows.map(row => row.id));
-      res.json({ data: rows.map(row => ({ ...mapDocument(row), files: files.get(row.id) || [] })), page: { ...paging, total: Number(countRows[0].total) } });
+      res.json({ data: rows.map(row => ({ ...mapDocument(row), ...(row.document_type === 'Công văn' ? { appendixColumns: row.appendix_columns ?? defaultAppendixColumns(row.document_number) } : {}), files: files.get(row.id) || [] })), page: { ...paging, total: Number(countRows[0].total) } });
     } catch (error) { next(error); }
   });
 
@@ -138,7 +139,7 @@ export function createDocumentsRouter({ pool }) {
   return router;
 }
 
-async function insertDocument(connection, input, actorId, requestId) {
+export async function insertDocument(connection, input, actorId, requestId, action = 'created') {
   const id = randomUUID();
   await connection.execute(
     `INSERT INTO documents (id, document_type, document_number, normalized_number, issue_date, effective_date, issuing_agency, summary, note, created_by)
@@ -146,9 +147,9 @@ async function insertDocument(connection, input, actorId, requestId) {
     [id, input.documentType, blankNull(input.documentNumber), normalizeDocumentNumber(input.documentNumber), input.issueDate || null,
       input.effectiveDate || null, blankNull(input.issuingAgency), blankNull(input.summary), blankNull(input.note), actorId]
   );
-  await replaceDocumentFiles(connection, id, [], input.fileIds, actorId);
-  if (input.documentType === 'Công văn') await ensureDefaultAppendixSchema(connection, id, input.documentNumber, actorId);
-  await recordRevision(connection, { entityType: 'document', entityId: id, actorId, action: 'created', changes: Object.keys(input), snapshot: input });
+  await replaceDocumentFiles(connection, id, [], input.fileIds ?? [], actorId);
+  if (input.documentType === 'Công văn') await ensureDefaultAppendixSchema(connection, id, input.documentNumber, actorId, true);
+  await recordRevision(connection, { entityType: 'document', entityId: id, actorId, action, changes: Object.keys(input), snapshot: input });
   await enqueueOutbox(connection, { eventType: 'document.created', aggregateType: 'document', aggregateId: id, version: 1, payload: { id }, requestId, recipients: await activeUserIds(connection) });
   return id;
 }

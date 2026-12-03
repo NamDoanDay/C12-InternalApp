@@ -196,3 +196,23 @@ Code OpenAPI nằm ở `backend/src/openapi.js`. Bản hiện tại mô tả ch�
 ## Calendar và Activity
 
 GET /api/v1/activity nhận date theo ngày Việt Nam (bỏ trống để xem tất cả), q, limit 1–100 (mặc định 30) và cursor từ trang trước. Trả data.items và data.nextCursor theo thời gian, ID giảm dần. Mỗi mục gồm id, entityType, entityId, title, actorName, createdAt và deleted. GET /api/v1/activity/{id} bổ sung changes và snapshot nhận diện đối tượng. Với bản ghi đã xóa, snapshot lấy thông tin nhận diện từ mốc xóa nếu có. Drawer của bản ghi đang hoạt động tải chi tiết qua endpoint task hoặc tài nguyên tương ứng. Cả hai endpoint dùng quyền hiện tại cho bản ghi còn hoạt động và danh sách người xem tại lần xóa gần nhất cho bản ghi đã lưu trữ. Chi tiết ngoài phạm vi trả 404. Tham số sai trả 422.
+
+## Tài nguyên nguồn
+
+Các đường dẫn bên dưới dùng tiền tố `/api/v1`. Mọi vai trò có phiên JWT hoạt động và đã đổi mật khẩu khởi tạo đều có quyền dùng API.
+
+| Endpoint | Hành vi |
+| --- | --- |
+| `GET /resources/source/configuration` | Trả `data.version`, `updatedAt` và tám loại `{ key, column, unit, enabled, limit }`. Version 0 là chưa lưu cấu hình. |
+| `PUT /resources/source/configuration` | Gửi `{ version, types: [{ key, enabled, limit? }] }` với đủ tám loại, mỗi loại một lần. `limit` là số không âm hoặc null. Bỏ tick hoặc bỏ trường limit giữ giá trị đã lưu. Đặt null khi đang bật để xóa hạn mức. |
+| `GET /resources/source/summary` | Trả `data.version` và `totals` theo loại, gồm đăng ký, đã sử dụng, còn lại theo công văn và còn lại tại nguồn. |
+| `GET /resources/source/details/{type}` | Trả thêm `rows` cho loại được chọn, có ID tài nguyên, công văn, hàng, thông tin đơn vị/hệ thống và ba số theo công văn. |
+
+- Hai API báo cáo nhận `q`, `documentId` (UUID công văn, lặp tham số hoặc phân cách dấu phẩy) và `assignedToMe`. Báo cáo chỉ lấy liên kết đăng ký còn hiệu lực với công văn đang hoạt động, theo quyền đọc tài nguyên. Giá trị chữ remaining và dữ liệu thực tế đã mất liên kết hàng nguồn không tham gia tổng hợp.
+- Còn lại theo công văn bằng đăng ký trừ thực tế. Còn lại tại nguồn bằng hạn mức chung trừ thực tế trong phạm vi lọc. Hạn mức chưa nhập trả null. Số âm được giữ.
+- Lỗi chuẩn gồm `401 AUTH_REQUIRED`, `403 PASSWORD_CHANGE_REQUIRED`, `409 STALE_VERSION`, `422 VALIDATION_ERROR` và lỗi MySQL có phạm vi Database.
+- `resource.source.updated` dùng envelope Socket.IO hiện hành, entity type `resource_source`, ID cấu hình cố định và version mới. Revision, thay đổi cấu hình và outbox commit cùng nhau. Payload chứa ID để client tải lại qua REST. Thay đổi số theo bảng nghiệp vụ tiếp tục dùng `resource.created`, `resource.updated`, `resource.archived` và `resource.restored`.
+
+Danh sách `GET /documents` trả `appendixColumns` cho Công văn theo schema riêng đã lưu, kể cả khi chưa có tài nguyên liên kết. Frontend và XLSX dùng chung mô hình header. XLSX giữ các nhóm Công văn trong phạm vi lọc và đóng băng đủ số hàng header.
+
+Nghiệm thu Phase 4 xác nhận rollback cấu hình và revision nếu ghi outbox thất bại, event phát sau commit đến hai phiên thật, và workbook giữ nhóm cột trong bộ lọc. Xem [bằng chứng QA](testing-status.md#resource-source-p4-mysql--pass--03122026).

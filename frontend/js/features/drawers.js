@@ -71,6 +71,8 @@ async function enterApiWorkspace(user) {
     session = user.id; page = 'home'; location.hash = page;
     const refreshWorkspace = window.C12RealtimeRefreshHandler(refreshApiWorkspace);
     C12Api.connectSocket((name, payload) => {
+      if (name === 'socket.reconnected' || /^(task|resource|document)\./.test(name)) refreshResourceSource();
+      if (name === 'resource.source.updated') return;
       if (name === 'socket.reconnected' || /^(task|resource)\./.test(name)) {
         void refreshActivityWidget();
         void loadActivityBrowser({ refresh: true });

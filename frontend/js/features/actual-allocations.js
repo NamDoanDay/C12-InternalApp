@@ -101,8 +101,9 @@ function actualAllocationTable(kind, label, doc, records, columns) {
   const headingId = `allocation-table-${kind}`;
   return `<section class="allocation-table-panel"><h3 id="${headingId}">${label}</h3>
     <div class="allocation-scroll" tabindex="0" role="region" aria-label="${label}"><table class="data-table allocation-table" aria-labelledby="${headingId}">
-      <thead><tr><th rowspan="2">STT</th><th rowspan="2">Cơ quan quản lý</th><th rowspan="2">Hệ thống</th>${columns.length ? `<th colspan="${columns.length}">Công văn ${esc(doc.no || 'chưa có số')}</th>` : ''}</tr>
-      <tr>${columns.map(name => `<th>${esc(name)}</th>`).join('')}</tr></thead>
+      ${renderResourceHeader([{ label: `Công văn ${doc.no || 'chưa có số'}`, columns }],
+        [['STT'], ['Cơ quan quản lý'], ['Hệ thống']],
+        cell => `<th rowspan="${cell.rowSpan}" colspan="${cell.colSpan}"${cell.name ? ` title="${esc(cell.name)}"` : ''}>${esc(cell.label)}</th>`)}
       <tbody>${rows.join('') || `<tr><td colspan="${3 + columns.length}">Chưa có hàng tài nguyên phù hợp.</td></tr>`}</tbody>
     </table></div></section>`;
 }

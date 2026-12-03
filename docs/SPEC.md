@@ -260,10 +260,10 @@ Không dùng các key workspace/session local legacy làm nguồn dữ liệu; k
 
 ## Tài nguyên nguồn và tổng hợp cấp phát
 
-Hiện trạng Phase 1. Card Tài nguyên nguồn hiển thị trực tiếp trong tab Cấp phát theo công văn. Biểu đồ và drawer đọc dữ liệu đã có trong workspace theo bộ lọc của bảng. Cấu hình hạn mức chỉ giữ trong bộ nhớ của trang. Lưu cấu hình dùng chung qua MySQL, API và Socket.IO thuộc các phase sau.
+Hiện trạng đã nghiệm thu Phase 4 trên QA. Card Tài nguyên nguồn hiển thị trong tab Cấp phát theo công văn. Hạn mức ghi qua API vào MySQL. Biểu đồ và drawer lấy số liệu từ API tổng hợp/chi tiết theo bộ lọc của bảng. Sự kiện Socket.IO cập nhật các số liệu theo phạm vi lọc và giữ nội dung form đang nhập. Khi cấu hình bị cập nhật đồng thời, giao diện hiển thị dữ liệu máy chủ và yêu cầu người dùng xác nhận trước khi áp dụng lại bản nháp.
 
 - Tài nguyên nguồn là hạn mức chung theo loại. Mọi người dùng đã đăng nhập có thể cập nhật trong drawer Settings. Các loại gồm vCPU, RAM (GB), GPU (GB), Block Storage SSD/HDD, File Storage SSD/HDD và Object Storage. Storage dùng TB. vCPU và GPU (GB) là hai trường riêng.
-- Nghiệp vụ đích từ Phase 2. Sau lần lưu cấu hình đầu tiên, công văn mới tạo cột theo loại đang tick và tự thêm License. Giữ các cột công văn đã tồn tại. Bỏ tick giữ số nguồn để có thể bật lại. Header con theo cấu trúc số công văn → Disk (TB) → Block Storage, File Storage, Object Storage. Block và File chia SSD/HDD.
+- Từ Phase 2, sau lần lưu cấu hình đầu tiên, công văn mới tạo cột theo loại đang tick và tự thêm License. Giữ các cột công văn đã tồn tại. Bỏ tick giữ số nguồn để có thể bật lại. Header con theo cấu trúc số công văn → Disk (TB) → Block Storage, File Storage, Object Storage. Block và File chia SSD/HDD.
 ### Nguồn số liệu và tên hiển thị
 
 | Chỉ số trên biểu đồ | Bảng nguồn | Tab |
@@ -276,7 +276,7 @@ Hai bảng Đăng ký là hai cách xem và sửa cùng dữ liệu phụ lục 
 
 - Trong phạm vi công văn được chọn, cộng đăng ký và thực tế theo từng loại. Còn lại theo công văn bằng tổng đăng ký trừ tổng thực tế. Còn lại tại nguồn bằng nguồn chung trừ tổng thực tế của phạm vi lọc. Khi chọn Tất cả, dùng tổng thực tế của tất cả công văn thuộc phạm vi. Tạo tài nguyên cập nhật tổng đăng ký, số đã dùng thay đổi khi ghi thực tế.
 - Mỗi card dùng tên loại làm tiêu đề và huy hiệu Tổng dưới tiêu đề, lấy từ cấu hình Tài nguyên nguồn. Donut có hai lát Đã sử dụng và Còn lại tại nguồn. Legend gồm Đăng ký, Đã sử dụng, Còn lại theo công văn, Còn lại tại nguồn. Ba dòng đầu mở chi tiết theo công văn và đơn vị. Dòng Còn lại tại nguồn chỉ hiển thị tổng. Khi vượt nguồn, vòng hiển thị đầy và số còn lại hiện âm. Nguồn thiếu hiện Chưa khai báo.
-- Số thực tế dùng để tính Đã sử dụng là dữ liệu của bảng **Tài nguyên thực tế đã sử dụng** trong tab **Cấp phát thực tế**. Demo Tài nguyên nguồn chỉ nằm ở tab Cấp phát theo công văn và dùng số thực tế mẫu trong phiên. Khi tích hợp, ô số ở bảng Tài nguyên thực tế đã sử dụng hiển thị Đã dùng theo tỷ lệ thực tế / đăng ký cùng hàng và cột, định dạng 52,04%. Xanh dưới 90%, đỏ từ 90%, cho phép vượt 100%. Thiếu số hoặc mẫu số bằng 0 hiện dấu gạch, báo vượt khi mẫu số 0 và đã cấp. Ô chữ không tính tỷ lệ. Dữ liệu chữ của bảng còn lại cũ được giữ.
+- Số thực tế dùng để tính Đã sử dụng là dữ liệu của bảng **Tài nguyên thực tế đã sử dụng** trong tab **Cấp phát thực tế**. Card Tài nguyên nguồn nằm ở tab Cấp phát theo công văn. Ô số ở bảng Tài nguyên thực tế đã sử dụng hiển thị Đã dùng theo tỷ lệ thực tế / đăng ký cùng hàng và cột, định dạng 52,04%. Xanh dưới 90%, đỏ từ 90%, cho phép vượt 100%. Thiếu số hoặc mẫu số bằng 0 hiện dấu gạch, báo vượt khi mẫu số 0 và đã cấp. Ô chữ không tính tỷ lệ. Dữ liệu chữ của bảng còn lại cũ được giữ.
 - Cột cũ vẫn hiển thị theo công văn tương ứng. Chỉ cộng vào loại chuẩn khi xác định được đơn vị và loại. Cột Disk cũ chưa phân loại và vGPU cũ giữ nguyên dữ liệu, chờ ánh xạ rõ ràng.
 
 - Tab Cấp phát theo công văn có bốn hàng theo thứ tự. Tiêu đề và nút Tạo tài nguyên, thanh lọc, card Tài nguyên nguồn và bảng Tài nguyên cấp phát theo công văn. Tìm theo đơn vị, cơ quan hoặc hệ thống và lọc theo Văn bản, Phạm vi. Bảng, biểu đồ và drawer chi tiết dùng chung tập dữ liệu đã lọc.

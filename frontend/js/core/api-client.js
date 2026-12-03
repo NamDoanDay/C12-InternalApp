@@ -266,7 +266,7 @@ window.C12Api = (() => {
     }
     const currentUserPerson = people.find(person => person.email && currentUser.email && person.email.toLowerCase() === currentUser.email.toLowerCase());
     if (currentUserPerson && !users.find(user => user.id === currentUser.id)?.personId) users.find(user => user.id === currentUser.id).personId = currentUserPerson.id;
-    const resourceAppendixSchemas = {};
+    const resourceAppendixSchemas = Object.fromEntries(documents.filter(doc => Array.isArray(doc.appendixColumns)).map(doc => [doc.id, doc.appendixColumns]));
     for (const resource of mappedResources) for (const [documentId, appendix] of Object.entries(resource.documentAppendices)) resourceAppendixSchemas[documentId] = [...new Set([...(resourceAppendixSchemas[documentId] || []), ...(appendix.columns || [])])];
     const workspace = {
       version: 7, users, people: people.map(person => ({ ...person, position: person.positionTitle || '', rank: /^[0-3]$/.test(person.graphLevel ?? '') ? Number(person.graphLevel) : 3, type: person.personnelType || 'Cán bộ' })),
@@ -397,6 +397,7 @@ window.C12Api = (() => {
     socket = window.io({ auth: { token: accessToken }, transports: ['websocket', 'polling'] });
     const acceptsSocketEvent = window.C12EventGate?.(512) || (() => true);
     const events = ['task.created','task.updated','task.archived','task.restored','task.comment.created','resource.created','resource.updated','resource.archived','resource.restored','document.created','document.updated','document.archived','document.restored','group.created','group.updated','group.archived','group.restored','person.created','person.updated','person.archived','person.restored','knowledge.created','knowledge.updated','knowledge.archived','knowledge.restored','user.created','user.updated','user.approved','user.rejected','user.archived','user.restored','user.password.reset','user.password.changed','user.registered','notification.created','notification.read','file.uploaded','file.archived','file.restored'];
+    events.push('resource.source.updated');
     events.push('shared-link.created', 'shared-link.updated', 'shared-link.archived');
     events.forEach(name => socket.on(name, payload => {
       if (acceptsSocketEvent(payload?.eventId)) onEvent?.(name, payload);

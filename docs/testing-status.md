@@ -185,9 +185,31 @@ Node VM xác nhận bảng tổng hợp duy nhất, hệ thống xuất hiện m
 
 Kiểm tra tĩnh Phase 1. `node --check` trên workspace, rework-v7, actual-allocations, resource-source-demo và spec E2E đã cập nhật. `git diff --check` sạch. Đối chiếu mã render xác nhận một bảng tổng hợp thật, điều khiển lọc dùng chung, card nguồn mở trực tiếp và dòng Đã dùng ở bảng thực tế. Các lượt DEMO-01 đến DEMO-03 ở trên là kết quả của giao diện demo cũ.
 
+### RESOURCE-SOURCE-P2 · PASS · 03/12/2026
+
+`npm run test:e2e:mysql-integration` trên MySQL 8.4 QA `c12-e2e-it-7995548ade`. Suite `source-configuration.integration.test.js` đạt **2 PASS, 0 FAIL, 0 SKIP**. Kiểm JWT và đổi mật khẩu khởi tạo, user thường cập nhật cấu hình, input sai và xung đột version, revision và relay qua outbox, cột mặc định từ danh mục và task, giữ schema công văn cũ, cộng hai công văn đúng phạm vi, bỏ cột mơ hồ và hàng thực tế mất liên kết, giữ số âm và ghi chú cũ khi chạy lại migration. Ca relay dùng bộ nhận sự kiện giả tại biên Socket.IO để kiểm envelope và phòng nhận. Kiểm trình duyệt và hai phiên thật thuộc Phase 4.
+
+Lượt `c12-e2e-it-2a251b2ed7` FAIL lúc tạo công văn từ task do tham chiếu `activeUserIds` chưa định nghĩa. Luồng task dùng lại hàm tạo văn bản từ danh mục. Lượt sau PASS.
+
+### RESOURCE-SOURCE-P3 · PASS · 03/12/2026
+
+- MySQL 8.4 QA `c12-e2e-it-e166e00900`, `npm run test:e2e:mysql-integration`, 2 PASS. Kiểm schema danh mục và workbook thật qua ExcelJS. File lọc đúng một công văn, đóng băng 4 hàng, giữ cột và dữ liệu theo schema. Kiểm tĩnh bốn cấu hình header gồm đủ SSD/HDD, legacy, chỉ Object Storage và nhóm trống; không có ô chồng lấn.
+- Docker Playwright `c12-e2e-4c8f8f307137`, 1 PASS. Chạy riêng bằng `powershell -NoProfile -ExecutionPolicy Bypass -File tests/e2e/run-qa.ps1 -SpecFilter resource-source.spec.js`. Hai phiên xác nhận validation, bản nháp qua realtime/xung đột/lỗi mạng, lọc đúng công văn, cập nhật drawer đang mở, chỉnh số đăng ký từ cả hai tab, chỉnh giá trị thực tế, tỷ lệ 112,50% và số còn lại âm.
+- Lượt `c12-e2e-ffa87089d0aa`. Suite ứng dụng hiện có PASS. Ca Phase 3 ban đầu FAIL vì test chờ màn đăng nhập sau bước đổi mật khẩu, trong khi ứng dụng đã tự vào Trang chính. Đã sửa điều kiện chờ và chạy lại thành công trên stack riêng. Runner chạy riêng từng spec có bootstrap tài khoản để phân lập database.
+
+### RESOURCE-SOURCE-P4-MYSQL · PASS · 03/12/2026
+
+`npm run test:e2e:mysql-integration` trên volume QA `c12-e2e-it-b12f102953`, 2 PASS, 0 FAIL, 0 SKIP. Kiểm migration và chạy lại, schema cũ/mới từ danh mục và task, quyền, stale version, số thập phân và thiếu dữ liệu, tổng nhiều công văn, lọc và cấu trúc XLSX. Ca rollback chèn lỗi lúc ghi outbox, xác nhận API trả phạm vi Database, cấu hình và revision vẫn giữ bản đã commit, relay không nhận sự kiện của giao dịch thất bại. Log `ER_SIGNAL_EXCEPTION` xuất phát từ điểm chèn lỗi trong QA.
+
+### RESOURCE-SOURCE-P4-BROWSER · lịch sử lượt chạy · 03/12/2026
+
+- FAIL `c12-e2e-f635855d2273`. Kịch bản đã đi qua hai phiên, đổi bộ lọc, tải XLSX, khung hẹp DARK và cuộn drawer. Bước chuyển lại LIGHT hết hạn do nút theme ở header được ẩn tại 390px theo CSS hiện hành. Điều chỉnh kịch bản để đổi theme ở desktop rồi kiểm tra kết quả khi thu khung.
+
+- PASS `c12-e2e-3080052d9339`, 1 PASS, 0 FAIL, 0 SKIP. Playwright chạy frontend, API, Socket.IO và MySQL qua Nginx trong stack QA. Hai phiên xác nhận sửa nguồn, conflict và lỗi mạng giữ draft, tạo Công văn qua giao diện, sửa cả ba bảng, đổi công văn lọc, cập nhật drawer đang mở và tải XLSX. LIGHT và DARK hiển thị ở 390 × 560, trang không tràn ngang, bảng cuộn ngang nội bộ, drawer cuộn được và khóa/mở cuộn nền đúng lúc. Stack QA và volume đã dọn.
+- `RESOURCE-SOURCE-UI-BROWSER` từng SKIP trước khi tích hợp. Các thao tác tương ứng hiện PASS ở lượt QA Phase 4 trên giao diện đã nối API.
+
 ## B. Các chức năng, kịch bản chưa kiểm thử hoặc cần kiểm thử lại
 
-- **RESOURCE-SOURCE-UI-BROWSER · SKIP · 03/12/2026.** Chưa chạy trình duyệt cho bản Phase 1 mới. Cần xác nhận LIGHT/DARK, khung hẹp, drawer và phản ánh số liệu sau khi sửa ô từ hai tab. Lượt này không tạo dữ liệu kiểm thử.
 
 - MINIO-P4-HOST · SKIP. Chưa reboot Windows để kiểm trigger tự khởi động. Chưa ngắt riêng TCP backend–S3 giữa part multipart. Ca ngắt client–Nginx đã PASS.
 

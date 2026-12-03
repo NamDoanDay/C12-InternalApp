@@ -1,3 +1,5 @@
+import { sourceTypes } from './modules/resources/source-configuration.js';
+
 const pathId = { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } };
 const errorResponse = { $ref: '#/components/responses/Error' };
 
@@ -168,7 +170,7 @@ Object.assign(schemas, {
   UserDto: obj({ id: uuidSchema, username: str(), displayName: str(), email: { ...str(), nullable: true }, role: { type: 'string', enum: ['admin', 'user'] }, status: { type: 'string', enum: ['active', 'pending', 'rejected', 'inactive'] }, personId: { ...uuidSchema, nullable: true }, personName: { ...str(), nullable: true }, mustChangePassword: bool, createdAt: str('date-time'), archivedAt: { ...str('date-time'), nullable: true } }, ['id', 'username', 'displayName', 'role', 'status']),
   GroupDto: obj({ id: uuidSchema, name: str(), code: str(), groupType: str(), leadPersonId: { ...uuidSchema, nullable: true }, memberCount: int, version: int }, ['id', 'name', 'code', 'groupType']),
   PersonDto: obj({ id: uuidSchema, name: str(), positionTitle: { ...str(), nullable: true }, graphLevel: { ...str(), nullable: true }, personnelType: { ...str(), nullable: true }, email: { ...str(), nullable: true }, phone: { ...str(), nullable: true }, note: { ...str(), nullable: true }, groupId: { ...uuidSchema, nullable: true }, groupName: { ...str(), nullable: true }, version: int }, ['id', 'name']),
-  DocumentDto: obj({ id: uuidSchema, documentType: ref('DocumentType'), documentNumber: { ...str(), nullable: true }, issueDate: { type: 'string', format: 'date', nullable: true }, effectiveDate: { type: 'string', format: 'date', nullable: true }, issuingAgency: { ...str(), nullable: true }, summary: { ...str(), nullable: true }, note: { ...str(), nullable: true }, version: int, files: arr(ref('FileDto')), archivedAt: { ...str('date-time'), nullable: true }, relatedTasks: arr(ref('TaskLinkDto')), relatedResources: arr(ref('ResourceLinkDto')) }, ['id', 'documentType', 'version']),
+  DocumentDto: obj({ id: uuidSchema, appendixColumns: arr(str()), documentType: ref('DocumentType'), documentNumber: { ...str(), nullable: true }, issueDate: { type: 'string', format: 'date', nullable: true }, effectiveDate: { type: 'string', format: 'date', nullable: true }, issuingAgency: { ...str(), nullable: true }, summary: { ...str(), nullable: true }, note: { ...str(), nullable: true }, version: int, files: arr(ref('FileDto')), archivedAt: { ...str('date-time'), nullable: true }, relatedTasks: arr(ref('TaskLinkDto')), relatedResources: arr(ref('ResourceLinkDto')) }, ['id', 'documentType', 'version']),
   FileDto: obj({ id: uuidSchema, name: str(), mediaType: str(), size: int, sha256: str() }, ['id', 'name', 'mediaType', 'size']),
   TaskAssigneeDto: obj({ id: uuidSchema, displayName: str(), email: { ...str(), nullable: true } }, ['id', 'displayName']),
   TaskLinkDto: obj({ id: uuidSchema, code: str(), title: str(), workflowStatus: str(), dueAt: { ...str('date-time'), nullable: true }, version: int }, ['id', 'title']),
@@ -423,3 +425,61 @@ function successResponse(description) { return { description }; }
 
 function jsonBody(schema) { return { required: true, content: { 'application/json': { schema } } }; }
 function queryParam(name, description) { return { name, in: 'query', description, schema: { type: 'string' } }; }
+
+const sourceKey = { type: 'string', enum: Object.keys(sourceTypes) };
+const sourceVersion = { type: 'integer', minimum: 0, maximum: 4294967294 };
+const sourceLimit = { type: 'number', nullable: true, minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
+const sourceTypeInput = { key: sourceKey, enabled: { type: 'boolean' }, limit: sourceLimit };
+const sourceTypeOutput = { ...sourceTypeInput, column: { type: 'string' }, unit: { type: 'string', enum: ['vCPU', 'GB', 'TB'] } };
+const sourceAmounts = { registered: { type: 'number' }, used: { type: 'number' }, documentBalance: { type: 'number' } };
+const sourceTotals = arr(obj({
+  ...sourceTypeOutput, ...sourceAmounts, sourceBalance: { type: 'number', nullable: true }
+}, [...Object.keys(sourceTypeOutput), ...Object.keys(sourceAmounts), 'sourceBalance']));
+const sourceDetail = obj({
+  resourceId: { type: 'string', format: 'uuid' }, documentId: { type: 'string', format: 'uuid' },
+  documentNumber: { type: 'string', nullable: true }, rowId: { type: 'string', format: 'uuid', nullable: true },
+  sourceKey: { type: 'string' }, unit: { type: 'string' }, agency: { type: 'string' }, system: { type: 'string' },
+  ...sourceAmounts, registered: { type: 'number', nullable: true }, used: { type: 'number', nullable: true }
+});
+Object.assign(openapi.components.schemas, {
+  SourceConfigurationInput: obj({
+    version: sourceVersion,
+    types: { ...arr(obj(sourceTypeInput, ['key', 'enabled'])), minItems: sourceKey.enum.length, maxItems: sourceKey.enum.length }
+  }, ['version', 'types']),
+  SourceConfigurationResponse: obj({ data: obj({
+    version: { type: 'integer', minimum: 0 }, updatedAt: { type: 'string', format: 'date-time', nullable: true },
+    types: arr(obj(sourceTypeOutput, Object.keys(sourceTypeOutput)))
+  }, ['version', 'updatedAt', 'types']) }, ['data']),
+  SourceSummaryResponse: obj({ data: obj({ version: { type: 'integer' }, totals: sourceTotals }, ['version', 'totals']) }, ['data']),
+  SourceDetailsResponse: obj({ data: obj({ version: { type: 'integer' }, totals: sourceTotals, rows: arr(sourceDetail) }, ['version', 'totals', 'rows']) }, ['data'])
+});
+const sourceReportParams = [
+  queryParam('q', 'Tìm đơn vị, cơ quan quản lý, hệ thống; tối đa 180 ký tự'),
+  { name: 'documentId', in: 'query', description: 'UUID công văn, tối đa 100. Chấp nhận danh sách lặp tham số hoặc phân cách dấu phẩy.', schema: arr({ type: 'string', format: 'uuid' }), style: 'form', explode: true },
+  { name: 'assignedToMe', in: 'query', schema: { type: 'string', enum: ['mine', 'all', 'true', 'false'] } }
+];
+const sourceOperation = (summary, schema, extra = {}) => ({
+  tags: ['Resources'], summary,
+  'x-authorization': 'JWT của tài khoản đang hoạt động đã đổi mật khẩu khởi tạo. Mọi vai trò có quyền đọc và sửa cấu hình nguồn.',
+  responses: {
+    200: { description: summary, content: jsonContent(ref(schema)) },
+    400: errorResponse, 401: errorResponse, 403: errorResponse, 409: errorResponse, 422: errorResponse, 503: errorResponse, default: errorResponse
+  },
+  ...extra
+});
+Object.assign(openapi.paths, {
+  '/resources/source/configuration': {
+    get: sourceOperation('Đọc cấu hình tài nguyên nguồn', 'SourceConfigurationResponse'),
+    put: sourceOperation('Lưu cấu hình nguồn theo phiên bản', 'SourceConfigurationResponse', {
+      requestBody: jsonBody(ref('SourceConfigurationInput'))
+    })
+  },
+  '/resources/source/summary': {
+    get: sourceOperation('Tổng hợp tài nguyên nguồn theo bộ lọc', 'SourceSummaryResponse', { parameters: sourceReportParams })
+  },
+  '/resources/source/details/{type}': {
+    get: sourceOperation('Chi tiết tài nguyên theo loại và bộ lọc', 'SourceDetailsResponse', {
+      parameters: [{ name: 'type', in: 'path', required: true, schema: sourceKey }, ...sourceReportParams]
+    })
+  }
+});

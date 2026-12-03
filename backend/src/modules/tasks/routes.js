@@ -7,7 +7,7 @@ import { AppError } from '../../http/errors.js';
 import { enqueueOutbox, recordRevision } from '../../db/write-helpers.js';
 import { DOCUMENT_TYPES, normalizeDocumentNumber } from '../documents/types.js';
 import { AGGREGATE_STATUSES, aggregateSql, TASK_TYPES, WORKFLOW_STATUSES, taskScopeSql } from './domain.js';
-import { ensureDefaultAppendixSchema } from '../resources/appendix-schema.js';
+import { insertDocument } from '../documents/routes.js';
 
 const customTableSchema = z.object({
   name: z.string().trim().max(160).default('Bảng dữ liệu tùy chỉnh'),
@@ -409,16 +409,7 @@ async function resolveDocument(connection, input, documentId, actorId, requestId
     const [rows] = await connection.execute('SELECT id FROM documents WHERE document_type = ? AND normalized_number = ? LIMIT 1', [input.documentType, number]);
     if (rows[0]) return rows[0].id;
   }
-  const id = randomUUID();
-  await connection.execute(
-    `INSERT INTO documents (id, document_type, document_number, normalized_number, issue_date, summary, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [id, input.documentType, blankNull(input.documentNumber), number, input.issueDate || null, blankNull(input.summary), actorId]
-  );
-  if (input.documentType === 'Công văn') await ensureDefaultAppendixSchema(connection, id, input.documentNumber, actorId);
-  await recordRevision(connection, { entityType: 'document', entityId: id, actorId, action: 'created_from_task', changes: ['documentType', 'documentNumber', 'issueDate', 'summary'], snapshot: input });
-  await enqueueOutbox(connection, { eventType: 'document.created', aggregateType: 'document', aggregateId: id, version: 1, payload: { id }, requestId, recipients: await activeUserIds(connection) });
-  return id;
+  return insertDocument(connection, input, actorId, requestId, 'created_from_task');
 }
 
 async function resolveResource(connection, input, actorId, role) {
@@ -527,7 +518,6 @@ function parse(schema, value) {
 }
 function validationError(error) { return error instanceof z.ZodError ? new AppError(422, 'VALIDATION_ERROR', 'Dữ liệu gửi lên chưa hợp lệ.', 'Backend', error.issues) : error; }
 function mapConflict(error) { return error.code === 'ER_DUP_ENTRY' ? new AppError(409, 'CONFLICT', 'Dữ liệu bị trùng hoặc đã được liên kết.') : null; }
-function blankNull(value) { return value == null || value.trim() === '' ? null : value.trim(); }
 function uuid(value) { const result = z.string().uuid().safeParse(value); if (!result.success) throw new AppError(400, 'BAD_REQUEST', 'Mã công việc không hợp lệ.'); return result.data; }
 function positiveVersion(value) { const result = z.number().int().positive().safeParse(Number(value)); if (!result.success) throw new AppError(400, 'BAD_REQUEST', 'Thiếu hoặc sai version của công việc.'); return result.data; }
 function pageNumber(value, min, max) { const result = z.coerce.number().int().min(min).max(max).safeParse(value); if (!result.success) throw new AppError(400, 'BAD_REQUEST', 'Tham số phân trang không hợp lệ.'); return result.data; }
