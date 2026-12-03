@@ -274,7 +274,7 @@ function resourcesWorkspace() {
     `<section class="surface" id="resourcePanel">
     <div class="toolbar">
       ${icon('folder')}
-      <strong style="color:var(--text-contrast-primary)">Dữ liệu tài nguyên tổng hợp</strong>
+      <strong style="color:var(--text-contrast-primary)">Tài nguyên cấp phát theo công văn</strong>
       <span class="badge-count">${rows.length} hệ thống</span>
       <span class="grow"></span>
       ${admin() ? '<button class="btn text" id="legacyToggle">Dữ liệu v4</button>' : ''}

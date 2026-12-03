@@ -71,7 +71,7 @@ console.log('✓ Thống kê với Calendar, Activity và Accordion nhóm hoàn 
 console.log('\n[6] Kiểm tra Quản lý tài nguyên:');
 assert(workspaceDetailsJs.includes('resourceSearchInput'), 'Phải có ô tìm kiếm resourceSearchInput');
 assert(workspaceDetailsJs.includes('Tìm đơn vị, cơ quan quản lý, hệ thống...'), 'Placeholder đúng yêu cầu');
-console.log('✓ Thanh tìm kiếm trong Dữ liệu tài nguyên tổng hợp hoàn tất');
+console.log('✓ Thanh tìm kiếm trong Tài nguyên cấp phát theo công văn hoàn tất');
 
 // Test 7: Form Tạo công việc mới (Xử lý văn bản vs Task thường, Trạng thái Khởi tạo, Assignee theo nhóm)
 console.log('\n[7] Kiểm tra Form Tạo công việc mới:');

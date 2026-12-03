@@ -211,6 +211,7 @@ render = function () {
   // Ensure personal theme applied
   applyPersonalTheme();
   bindWorkspace();
+  if (page === 'resources') bindSourceDemo();
   if (page === 'actual-allocations') bindActualAllocationWorkspace();
   if (page === 'shared-links') bindSharedLinks();
   syncNav();
@@ -219,8 +220,9 @@ render = function () {
 view = function () {
   if (q) return workspaceSearch();
   if (page === 'tasks') return tasksView();
-  if (page === 'resources' || page === 'actual-allocations') {
-    return allocationViewTabs() + (page === 'resources' ? resourcesWorkspace() : actualAllocationWorkspace());
+  if (page === 'actual-allocations') return allocationViewTabs() + actualAllocationWorkspace();
+  if (page === 'resources') {
+    return allocationViewTabs() + resourcesWorkspace();
   }
   if (page === 'catalog') return catalogsWorkspace();
   if (page === 'shared-links') return sharedLinksView();

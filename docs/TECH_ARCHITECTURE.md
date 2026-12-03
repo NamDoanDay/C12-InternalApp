@@ -47,3 +47,7 @@ Adapter `backend/src/modules/files/storage.js` dùng SDK MinIO. Migration 012 th
 ## Calendar và Activity
 
 Frontend Thống kê gọi API Activity theo ngày Việt Nam. Drawer dùng cùng API để tìm và phân trang, rồi mở chi tiết đối tượng đang hoạt động hoặc snapshot nhận diện đã xóa. Module `backend/src/modules/activity/` đọc `entity_revisions`. Migration 011 bổ sung tên người thực hiện, phạm vi người xem lúc xóa và chỉ mục thời gian/ID. Socket.IO outbox báo thay đổi sau commit để frontend truy vấn lại theo quyền. Xem [API contract](API_CONTRACT.md#calendar-và-activity).
+
+### Kiến trúc tài nguyên nguồn dự kiến
+
+Cấu hình nguồn dùng chung sẽ lưu ở MySQL. API tổng hợp theo loại và phạm vi lọc, tái sử dụng định danh hàng cấp phát. Schema mới được cố định vào thời điểm tạo công văn. Xem [kế hoạch](implementation_update_main_resource_plan.md).

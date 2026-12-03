@@ -47,3 +47,113 @@
 @media (max-width: 1050px) {
   .allocation-layout { grid-template-columns: minmax(0, 1fr); }
 }
+
+.source-demo-panel {
+  padding: 16px;
+  margin-bottom: 16px;
+  min-width: 0;
+}
+.resource-v7-filters.source-demo-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  min-width: 0;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  font-size: 12px;
+}
+.source-demo-toolbar > .field { margin: 0; gap: 4px; }
+.source-demo-toolbar > .field > span { font-size: 12px; }
+.source-demo-toolbar :is(.task-search input, .field select, .btn) {
+  box-sizing: border-box;
+  height: 32px;
+  min-height: 32px;
+  padding-block: 4px;
+  font-size: 12px;
+}
+.source-demo-toolbar :is(.field select, .btn) { padding-inline: 8px; }
+.source-demo-toolbar .task-search svg { width: 14px; height: 14px; }
+.source-demo-panel { display: grid; gap: 12px; container-type: inline-size; }
+.source-demo-panel > header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.source-demo-panel h2, .source-demo-chart h3 { margin: 0; }
+.source-demo-charts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@container (width < 840px) {
+  .source-demo-charts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (width < 630px) {
+  .source-demo-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (width < 420px) {
+  .source-demo-charts { grid-template-columns: minmax(0, 1fr); }
+}
+.source-demo-chart {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  align-items: center;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+  background: var(--glass-content-bg);
+}
+.source-demo-donut {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  color: var(--text-primary);
+  isolation: isolate;
+}
+.source-demo-donut::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(var(--status-processing, #3b82f6) 0 var(--used), var(--status-done, #22c55e) var(--used) 100%);
+  mask: radial-gradient(circle, transparent 0 23px, #000 24px);
+  z-index: -1;
+}
+.source-demo-chart > :is(header, small) { grid-column: 1 / -1; }
+.source-demo-chart > header { display: grid; justify-items: start; gap: 4px; }
+.source-demo-legend { display: grid; width: 100%; }
+.source-demo-legend > :is(button,div) {
+  display: grid;
+  grid-template-columns: 6px minmax(0, 1fr) auto;
+  align-items: center;
+  text-align: start;
+  gap: 3px;
+  padding: 3px 0;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.source-demo-legend > button:hover { background: var(--glass-control-bg); }
+.source-demo-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+.source-demo-dot.used { background: var(--status-processing, #3b82f6); }
+.source-demo-dot.sourceBalance { background: var(--status-done, #22c55e); }
+.source-demo-dot.documentBalance { background: var(--action); }
+.source-demo-table { min-width: max-content; }
+.source-demo-table th { border: 1px solid var(--glass-border); text-align: center; padding: 8px; }
+.source-demo-table td { padding: 6px 8px; }
+.source-demo-table input { width: 5.5rem; max-width: 100%; text-align: center; }
+.source-demo-table input[aria-invalid="true"] { outline: 2px solid var(--status-late, #ef4444); }
+.source-demo-table small { display: block; margin-top: 4px; }
+.source-demo-over { color: var(--status-late, #ef4444); font-weight: 700; }
+.source-demo-under { color: var(--status-done, #22c55e); font-weight: 700; }
+.source-demo-drawer { display: grid; gap: 12px; overflow: auto; min-height: 0; padding: 16px; }
+.source-demo-drawer fieldset { min-width: 0; border: 1px solid var(--glass-border); border-radius: 12px; padding: 10px; }
+.source-demo-drawer legend { padding-inline: 6px; font-weight: 600; }
+.source-demo-setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 6rem); align-items: center; gap: 8px; margin-block: 6px; }
+.source-demo-setting > input { min-width: 0; width: 100%; }
+
+.source-demo-unconfigured::before { background: var(--glass-border); }
+
+.source-demo-chart > small.source-demo-over { grid-row: 3; }
+.source-demo-toolbar .task-search { flex: 1 1 260px; min-width: 0; }
+
+.source-demo-panel .resource-v7-table input { width: 100%; min-width: 0; text-align: center; }

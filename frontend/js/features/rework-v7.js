@@ -364,14 +364,15 @@ resourcesWorkspace = function () {
   };
 
   return head('Quản lý tài nguyên cấp phát theo công văn', '', btn('Tạo tài nguyên', 'new-resource', 'plus', 'primary')) +
-    `<section class="surface resource-v7-panel" id="resourcePanel">
-      <div class="toolbar"><strong>Dữ liệu tài nguyên tổng hợp</strong><span class="badge-count">${records.length} hệ thống</span><span class="grow"></span><button class="btn" id="exportResourceExcelV7" ${records.length ? '' : 'disabled'}>${icon('download')} Xuất Excel</button>${ib('expand', 'fullscreen', 'Phóng to hoặc thu nhỏ bảng')}</div>
-      <div class="resource-v7-filters">
+      `<div class="surface resource-v7-filters source-demo-toolbar">
         <label class="task-search">${icon('search')}<input id="resourceSearchV7" value="${esc(resourceSearchV7)}" placeholder="Tìm tên đơn vị, cơ quan quản lý, hệ thống..."></label>
         <label class="field resource-document-filter"><span>Văn bản</span><select id="resourceDocumentFilterV7"><option value="">Tất cả</option>${filterDocs.map(d => `<option value="${d.id}" ${resourceFilters.documents?.includes(d.id) ? 'selected' : ''}>${esc(d.documentType || d.type)} ${esc(d.no || '')} · ${esc(d.summary || '')}</option>`).join('')}</select></label>
         <label class="field resource-self-filter"><span>Phạm vi</span><select id="resourceSelfV7"><option value="all" ${resourceFilters.self ? '' : 'selected'}>Tất cả</option><option value="mine" ${resourceFilters.self ? 'selected' : ''}>Được giao cho tôi</option></select></label>
         ${resourceSearchV7 || resourceFilters.documents?.length || resourceFilters.self ? '<button class="btn text" id="clearResourceV7">Xóa bộ lọc</button>' : ''}
       </div>
+      ` + sourceDemoPanel(records, appendixGroups) +
+    `<section class="surface resource-v7-panel" id="resourcePanel">
+      <div class="toolbar"><strong>Tài nguyên cấp phát theo công văn</strong><span class="badge-count">${records.length} hệ thống</span><span class="grow"></span><button class="btn" id="exportResourceExcelV7" ${records.length ? '' : 'disabled'}>${icon('download')} Xuất Excel</button>${ib('expand', 'fullscreen', 'Phóng to hoặc thu nhỏ bảng')}</div>
       <div class="table-scroll"><table class="data-table resource-v7-table"><thead><tr><th rowspan="2" class="col-action">Thao tác</th><th rowspan="2" class="col-stt">STT</th><th rowspan="2" class="col-unit">Tên đơn vị</th><th rowspan="2" class="col-agency">Cơ quan quản lý</th><th rowspan="2" class="col-system">Hệ thống</th><th rowspan="2" class="col-docs">Công văn đăng ký</th><th rowspan="2" class="col-asset-docs">Văn bản cấp tài nguyên</th><th rowspan="2" class="col-task-links">Công việc (Task)</th>${appendixGroups.filter(group => group.columns.length).map(({ doc, columns }) => `<th colspan="${columns.length}" class="th-doc-group ${doc.no === '952' ? 'th-doc-952' : doc.no === '4651' ? 'th-doc-4651' : 'th-doc-other'}">${esc(doc.documentType || 'Văn bản')} ${esc(doc.no || '')}</th>`).join('')}</tr><tr>${appendixGroups.flatMap(({ doc, columns, canManageSchema }) => columns.map(c => `<th class="th-sub ${doc.no === '952' ? 'th-sub-952' : doc.no === '4651' ? 'th-sub-4651' : 'th-sub-other'}" title="${esc(c)}"><span class="resource-v7-column-heading">${esc(formatShortHeader(c))}${canManageSchema ? `<button type="button" class="resource-v7-delete-column" data-resource-delete-col-v7="${esc(doc.id)}" data-resource-delete-col-name-v7="${esc(c)}" aria-label="Xóa cột ${esc(c)} khỏi ${esc(doc.no || doc.documentType)}" title="Xóa cột này">${icon('close')}</button>` : ''}</span></th>`)).join('')}</tr></thead><tbody>
         ${flatRows.map((entry, at) => {
       const { record, ri, i, kind, docId, privateIndex, unit, agency, system, stt } = entry;

@@ -169,7 +169,25 @@ Lịch sử. 0e77586157ac FAIL ở bước nạp spec do import.meta trong môi 
 - Đã gỡ bước Calendar hai tab đã PASS trong `tests/e2e/application.spec.js`. File vẫn chứa các ca hồi quy chung. Các ca SKIP ở phần B được giữ để thiết kế kiểm thử tiếp.
 - Đã bỏ hai plan đã hoàn thành. Bằng chứng chạy và lịch sử lỗi nằm trong tài liệu này và bug-log.md. Nghiệp vụ và cách triển khai nằm trong SPEC, API_CONTRACT và DEPLOYMENT.
 
+### RESOURCE-SOURCE-DEMO-01 · PASS · 03/12/2026
+
+Chrome headless với module demo và CSS frontend trên fixture cô lập. Kiểm 8 biểu đồ, nhập số dấu phẩy, lọc công văn, drawer chi tiết, header Disk nhiều tầng, 2 bảng thực tế, tỷ lệ 52,04%, trường hợp gốc 0, schema công văn mới có License và khung 390px khi bật DARK. Node VM kiểm tổng đúng phạm vi, 89%/90%, dữ liệu thiếu và cấu hình chỉ có Object Storage. Chờ người dùng kiểm trên ứng dụng. API/MySQL/realtime của tài nguyên nguồn thuộc các phase sau.
+
+### RESOURCE-SOURCE-DEMO-02 · PASS · 03/12/2026
+
+Chrome headless với module demo và CSS frontend. Ở 1440px, xác nhận 5 cột và legend bên phải donut. Lọc Công văn 4651 và Cần Thơ đồng bộ bảng, tổng đã sử dụng 175 và drawer. Kiểm kết hợp phạm vi và xóa lọc. Ở 390px, lưới 1 cột và trang không tràn ngang. Lượt đầu dừng do bộ chọn kiểm thử khớp cả donut lẫn legend. Lượt sau dùng bộ chọn đúng trong legend và PASS.
+
+### RESOURCE-SOURCE-DEMO-03 · PASS
+
+Node VM xác nhận bảng tổng hợp duy nhất, hệ thống xuất hiện một lần, header Disk và lọc chỉ nhóm 952. Kiểm CSS xác nhận lưới mặc định 4 cột. Chưa chạy lại trực quan trong trình duyệt.
+
+### RESOURCE-SOURCE-UI-01 · PASS · 03/12/2026
+
+Kiểm tra tĩnh Phase 1. `node --check` trên workspace, rework-v7, actual-allocations, resource-source-demo và spec E2E đã cập nhật. `git diff --check` sạch. Đối chiếu mã render xác nhận một bảng tổng hợp thật, điều khiển lọc dùng chung, card nguồn mở trực tiếp và dòng Đã dùng ở bảng thực tế. Các lượt DEMO-01 đến DEMO-03 ở trên là kết quả của giao diện demo cũ.
+
 ## B. Các chức năng, kịch bản chưa kiểm thử hoặc cần kiểm thử lại
+
+- **RESOURCE-SOURCE-UI-BROWSER · SKIP · 03/12/2026.** Chưa chạy trình duyệt cho bản Phase 1 mới. Cần xác nhận LIGHT/DARK, khung hẹp, drawer và phản ánh số liệu sau khi sửa ô từ hai tab. Lượt này không tạo dữ liệu kiểm thử.
 
 - MINIO-P4-HOST · SKIP. Chưa reboot Windows để kiểm trigger tự khởi động. Chưa ngắt riêng TCP backend–S3 giữa part multipart. Ca ngắt client–Nginx đã PASS.
 

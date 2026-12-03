@@ -1,8 +1,7 @@
 const actualAllocation = { level: 'Địa phương', unit: '', documentId: '', search: '', system: '', unitSearch: '' };
 const actualAllocationTables = [
-  ['original', 'Tài nguyên hệ thống cấp phát theo công văn'],
-  ['actual', 'Tài nguyên cấp phát thực tế'],
-  ['remaining', 'Tài nguyên còn lại']
+  ['original', 'Tài nguyên cấp phát theo công văn'],
+  ['actual', 'Tài nguyên thực tế đã sử dụng']
 ];
 const actualAllocationNumber = (appendix, name) => appendix.numericColumns?.includes(name) || /^(v?cpu|v?gpu|ram|disk)(\b|\s)/i.test(name);
 const actualAllocationValue = (cells, name) => Object.hasOwn(cells || {}, name) ? cells[name] : undefined;
@@ -39,7 +38,7 @@ function actualAllocationBalance(original, actual) {
   const ratio = original ? actual / original * 100 : null;
   return {
     balance: actualAllocationFormat.format(original - actual),
-    ratio: ratio === null ? (actual > 0 ? '— · Vượt hạn mức' : '—') : `${actualAllocationFormat.format(ratio)}%`,
+    ratio: ratio === null ? (actual > 0 ? '— · Vượt hạn mức' : '—') : `${ratio.toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`,
     high: ratio === null ? actual > 0 : ratio >= 90
   };
 }
@@ -59,7 +58,7 @@ function actualAllocationWorkspace() {
   const listing = (items, field, key, selected, label, empty) => items.length
     ? items.map(item => `<button type="button" class="btn allocation-choice ${key(item) === selected ? 'active' : ''}" aria-pressed="${key(item) === selected}" data-allocation-${field}="${esc(key(item))}">${esc(label(item))}</button>`).join('')
     : `<p class="muted">${empty}</p>`;
-  return head('Quản lý tài nguyên cấp phát thực tế', 'Bản demo · Dữ liệu lưu và đồng bộ trực tiếp') + `
+  return head('Quản lý tài nguyên cấp phát thực tế') + `
     <div class="allocation-layout">
       <section class="surface allocation-panel allocation-selector">
         <h2>Đơn vị</h2>
@@ -90,16 +89,18 @@ function actualAllocationTable(kind, label, doc, records, columns) {
     const appendix = record.documentAppendices[doc.id];
     return `<tr><td>${index + 1}</td><td>${esc(row.agency)}</td><td>${esc(row.system)}</td>${columns.map(name => {
       const numeric = actualAllocationNumber(appendix, name);
-      if (kind === 'remaining' && numeric) {
-        const { balance, ratio, high } = actualAllocationBalance(allocationNumericValue(actualAllocationValue(row.original, name)), actualAllocationValue(row.actual, name));
-        return `<td>${balance}<small class="allocation-ratio ${high ? 'high' : ratio === '—' ? '' : 'low'}">${ratio}</small></td>`;
+      let usage = '';
+      if (kind === 'actual' && numeric) {
+        const { ratio, high } = actualAllocationBalance(allocationNumericValue(actualAllocationValue(row.original, name)), allocationNumericValue(actualAllocationValue(row.actual, name)));
+        usage = `<small class="allocation-ratio ${high ? 'high' : ratio === '—' ? '' : 'low'}">Đã dùng: ${ratio}</small>`;
       }
       const value = allocationDisplayedValue(row, kind, name);
-      return `<td class="${canEditResourceV7(record) ? 'allocation-editable' : ''}">${esc(typeof value === 'number' ? actualAllocationFormat.format(value) : value || '—')}${canEditResourceV7(record) ? `<button type="button" class="allocation-edit" aria-label="Sửa ${esc(name)} hàng ${index + 1}" data-allocation-cell="${kind}" data-allocation-row="${row.sourceKey}" data-allocation-column="${esc(name)}" data-allocation-record="${esc(record.id)}">${icon('edit')}</button>` : ''}</td>`;
+      return `<td class="${canEditResourceV7(record) ? 'allocation-editable' : ''}">${esc(typeof value === 'number' ? actualAllocationFormat.format(value) : value || '—')}${usage}${canEditResourceV7(record) ? `<button type="button" class="allocation-edit" aria-label="Sửa ${esc(name)} hàng ${index + 1}" data-allocation-cell="${kind}" data-allocation-row="${row.sourceKey}" data-allocation-column="${esc(name)}" data-allocation-record="${esc(record.id)}">${icon('edit')}</button>` : ''}</td>`;
     }).join('')}</tr>`;
   });
-  return `<section class="allocation-table-panel"><h3>${label}</h3>
-    <div class="allocation-scroll" tabindex="0" role="region" aria-label="${label}"><table class="data-table allocation-table">
+  const headingId = `allocation-table-${kind}`;
+  return `<section class="allocation-table-panel"><h3 id="${headingId}">${label}</h3>
+    <div class="allocation-scroll" tabindex="0" role="region" aria-label="${label}"><table class="data-table allocation-table" aria-labelledby="${headingId}">
       <thead><tr><th rowspan="2">STT</th><th rowspan="2">Cơ quan quản lý</th><th rowspan="2">Hệ thống</th>${columns.length ? `<th colspan="${columns.length}">Công văn ${esc(doc.no || 'chưa có số')}</th>` : ''}</tr>
       <tr>${columns.map(name => `<th>${esc(name)}</th>`).join('')}</tr></thead>
       <tbody>${rows.join('') || `<tr><td colspan="${3 + columns.length}">Chưa có hàng tài nguyên phù hợp.</td></tr>`}</tbody>

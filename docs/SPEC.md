@@ -87,7 +87,7 @@ Các bộ lọc đa chọn dùng OR giữa nhiều lựa chọn trong cùng mộ
 - Drawer có danh sách revision, bản hiện tại và bản lịch sử chỉ đọc. Nhật ký ghi actor, thời gian, hành động và các trường cũ/mới theo thao tác đã được model ghi revision; đây không phải audit log máy chủ và không bảo đảm mọi thay đổi có revision.
 - Người có quyền sửa task có thể thêm bình luận; bình luận được lưu cùng task và tạo revision. Admin hoặc creator có thể lưu trữ task; lịch sử được giữ. Đóng modal/drawer bằng X, backdrop hoặc Esc không lưu form đang sửa.
 - Task editor cho phép thêm/xóa cột, hàng trong custom table và quản lý tệp. Luồng “Nhập phụ lục tài nguyên” trong task yêu cầu nhập đơn vị/cơ quan và chọn Công văn trước; đọc DOCX/XLSX, xem/chỉnh preview, chỉ thêm vào draft sau khi xác nhận, rồi dữ liệu chỉ được ghi cùng lần lưu task. Các snapshot không khớp cặp đơn vị/cơ quan hoặc Công văn đã chọn bị bỏ qua.
-- Không có nút xuất danh sách task trong view Quản lý công việc hiện tại. Export XLSX hiện có ở bảng Dữ liệu tài nguyên tổng hợp; nó dùng tập resource đang lọc và thư viện nạp CDN.
+- Không có nút xuất danh sách task trong view Quản lý công việc hiện tại. Export XLSX hiện có ở bảng Tài nguyên cấp phát theo công văn; nó dùng tập resource đang lọc và thư viện nạp CDN.
 
 ### 3.5 Mã task và chuyển nhóm
 
@@ -111,7 +111,15 @@ Task xử lý văn bản lưu ID văn bản chính (`documentId`); các màn hì
 
 ## 5. Quản lý tài nguyên
 
-Mục Quản lý tài nguyên mở mặc định tab **Cấp phát theo công văn**. Tab **Cấp phát thực tế** đọc và sửa cùng hàng phụ lục công văn ở bảng nguồn, lưu số thực tế riêng và tính số còn lại theo từng hàng. Chi tiết bố cục, công thức, dữ liệu demo cũ và đồng bộ xem tại [RESOURCE_ALLOCATION_DEMO.md](RESOURCE_ALLOCATION_DEMO.md).
+Mục Quản lý tài nguyên mở mặc định tab **Cấp phát theo công văn**. Tab **Cấp phát thực tế** đọc và sửa cùng hàng phụ lục công văn ở bảng nguồn, lưu số thực tế riêng và hiển thị tỷ lệ Đã dùng trong ô số. Chi tiết bố cục, công thức, dữ liệu demo cũ và đồng bộ xem tại [RESOURCE_ALLOCATION_DEMO.md](RESOURCE_ALLOCATION_DEMO.md).
+
+### Tên bảng trên giao diện
+
+| Tab | Tên bảng | Số liệu trên biểu đồ |
+| --- | --- | --- |
+| Cấp phát theo công văn | **Tài nguyên cấp phát theo công văn** | Đăng ký |
+| Cấp phát thực tế | **Tài nguyên cấp phát theo công văn** | Đăng ký |
+| Cấp phát thực tế | **Tài nguyên thực tế đã sử dụng** | Đã sử dụng |
 
 Quản lý tài nguyên có collection riêng, đồng thời hỗ trợ tạo task loại **Quản lý tài nguyên** trong form task hoặc bật **Tạo kèm công việc** ngay trong form tài nguyên. Ở luồng kèm task, tài nguyên và task được lưu cùng thao tác; một resource có thể liên kết nhiều task, còn một resource task liên kết đúng một resource (đơn vị/cơ quan/hệ thống). Tệp đính kèm và trường tùy chỉnh dùng chung giữa resource và các task liên kết. Mã resource task theo Nhóm quản lý.
 
@@ -249,3 +257,30 @@ Không dùng các key workspace/session local legacy làm nguồn dữ liệu; k
 - Máy hiện tại ghi tệp mới vào bucket riêng tư c12-attachments trên MinIO AIStor ngoài Docker. MySQL giữ metadata, SHA-256, nơi lưu và liên kết. Ứng dụng dùng ID tệp để tải xuống, giữ nguyên liên kết khi chuyển kho. Các bản ghi filesystem còn được đọc từ volume cũ theo provider.
 - Lưu trữ tệp bằng archive ẩn tệp khỏi luồng đọc thông thường. Admin có thể khôi phục. Bytes vẫn được giữ trong kho trong cả hai thao tác.
 - Người dùng tải tệp qua ứng dụng theo quyền. Quản trị kho và phục hồi theo [DEPLOYMENT](DEPLOYMENT.md#vận-hành-minio-sau-cutover).
+
+## Tài nguyên nguồn và tổng hợp cấp phát
+
+Hiện trạng Phase 1. Card Tài nguyên nguồn hiển thị trực tiếp trong tab Cấp phát theo công văn. Biểu đồ và drawer đọc dữ liệu đã có trong workspace theo bộ lọc của bảng. Cấu hình hạn mức chỉ giữ trong bộ nhớ của trang. Lưu cấu hình dùng chung qua MySQL, API và Socket.IO thuộc các phase sau.
+
+- Tài nguyên nguồn là hạn mức chung theo loại. Mọi người dùng đã đăng nhập có thể cập nhật trong drawer Settings. Các loại gồm vCPU, RAM (GB), GPU (GB), Block Storage SSD/HDD, File Storage SSD/HDD và Object Storage. Storage dùng TB. vCPU và GPU (GB) là hai trường riêng.
+- Nghiệp vụ đích từ Phase 2. Sau lần lưu cấu hình đầu tiên, công văn mới tạo cột theo loại đang tick và tự thêm License. Giữ các cột công văn đã tồn tại. Bỏ tick giữ số nguồn để có thể bật lại. Header con theo cấu trúc số công văn → Disk (TB) → Block Storage, File Storage, Object Storage. Block và File chia SSD/HDD.
+### Nguồn số liệu và tên hiển thị
+
+| Chỉ số trên biểu đồ | Bảng nguồn | Tab |
+| --- | --- | --- |
+| Đăng ký | Tài nguyên cấp phát theo công văn | Cấp phát theo công văn |
+| Đăng ký | Tài nguyên cấp phát theo công văn | Cấp phát thực tế |
+| Đã sử dụng | Tài nguyên thực tế đã sử dụng | Cấp phát thực tế |
+
+Hai bảng Đăng ký là hai cách xem và sửa cùng dữ liệu phụ lục công văn. Một ô đăng ký được nhận diện theo tài nguyên, công văn, ID hàng nguồn và loại tài nguyên. Tổng hợp tính mỗi ô một lần. Số Đã sử dụng lưu riêng và đối chiếu theo cùng định danh. Các tên bảng trên giao diện được giữ để dễ tìm.
+
+- Trong phạm vi công văn được chọn, cộng đăng ký và thực tế theo từng loại. Còn lại theo công văn bằng tổng đăng ký trừ tổng thực tế. Còn lại tại nguồn bằng nguồn chung trừ tổng thực tế của phạm vi lọc. Khi chọn Tất cả, dùng tổng thực tế của tất cả công văn thuộc phạm vi. Tạo tài nguyên cập nhật tổng đăng ký, số đã dùng thay đổi khi ghi thực tế.
+- Mỗi card dùng tên loại làm tiêu đề và huy hiệu Tổng dưới tiêu đề, lấy từ cấu hình Tài nguyên nguồn. Donut có hai lát Đã sử dụng và Còn lại tại nguồn. Legend gồm Đăng ký, Đã sử dụng, Còn lại theo công văn, Còn lại tại nguồn. Ba dòng đầu mở chi tiết theo công văn và đơn vị. Dòng Còn lại tại nguồn chỉ hiển thị tổng. Khi vượt nguồn, vòng hiển thị đầy và số còn lại hiện âm. Nguồn thiếu hiện Chưa khai báo.
+- Số thực tế dùng để tính Đã sử dụng là dữ liệu của bảng **Tài nguyên thực tế đã sử dụng** trong tab **Cấp phát thực tế**. Demo Tài nguyên nguồn chỉ nằm ở tab Cấp phát theo công văn và dùng số thực tế mẫu trong phiên. Khi tích hợp, ô số ở bảng Tài nguyên thực tế đã sử dụng hiển thị Đã dùng theo tỷ lệ thực tế / đăng ký cùng hàng và cột, định dạng 52,04%. Xanh dưới 90%, đỏ từ 90%, cho phép vượt 100%. Thiếu số hoặc mẫu số bằng 0 hiện dấu gạch, báo vượt khi mẫu số 0 và đã cấp. Ô chữ không tính tỷ lệ. Dữ liệu chữ của bảng còn lại cũ được giữ.
+- Cột cũ vẫn hiển thị theo công văn tương ứng. Chỉ cộng vào loại chuẩn khi xác định được đơn vị và loại. Cột Disk cũ chưa phân loại và vGPU cũ giữ nguyên dữ liệu, chờ ánh xạ rõ ràng.
+
+- Tab Cấp phát theo công văn có bốn hàng theo thứ tự. Tiêu đề và nút Tạo tài nguyên, thanh lọc, card Tài nguyên nguồn và bảng Tài nguyên cấp phát theo công văn. Tìm theo đơn vị, cơ quan hoặc hệ thống và lọc theo Văn bản, Phạm vi. Bảng, biểu đồ và drawer chi tiết dùng chung tập dữ liệu đã lọc.
+- Tài nguyên cấp phát theo công văn nằm trong một bảng. Giữ các cột định danh và liên kết, gom theo đơn vị → cơ quan → hệ thống, đặt nhóm cột công văn cạnh nhau. Lọc công văn chỉ giữ nhóm cột được chọn và dữ liệu tương ứng. Giữ Phóng to, Thêm cột và Thêm hàng. Công văn được tạo ở Danh mục văn bản.
+- Khi lưu thành công một chỉnh sửa ở bất kỳ bảng nào trong ba bảng trên, tính lại biểu đồ và drawer trong phạm vi lọc hiện tại. Sửa Đăng ký ở một bảng phải phản ánh sang bảng Đăng ký còn lại, đồng thời đổi Đăng ký và Còn lại theo công văn. Sửa Đã sử dụng phải cập nhật Đã sử dụng, Còn lại theo công văn, Còn lại tại nguồn và lát donut. Còn lại tại nguồn vẫn bằng Tổng nguồn trừ Đã sử dụng, vì vậy giữ nguyên giá trị khi chỉ sửa Đăng ký. Sau khi nhận sự kiện thay đổi từ phiên khác, tải lại dữ liệu theo quyền để áp cùng quy tắc. Số âm được giữ khi vượt hạn mức. Định dạng vi-VN dùng dấu chấm phân cách hàng nghìn và dấu phẩy thập phân. Ví dụ RAM đăng ký 1.090 GB, thực tế 675,096 GB và nguồn 1.200 GB thì còn lại theo công văn 414,904 GB và còn lại tại nguồn 524,904 GB.
+
+Xem [kế hoạch cập nhật tài nguyên nguồn](implementation_update_main_resource_plan.md).

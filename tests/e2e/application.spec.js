@@ -606,30 +606,24 @@ test('admin onboarding, linked workspaces, history, and UI states', async ({ pag
       await client.getByRole('button', { name: created.documentNumber, exact: true }).click();
     }
     const readResource = () => page.evaluate(id => C12Api.get(`/resources/${id}`), resource.id);
-    const original = page.getByRole('region', { name: 'Tài nguyên hệ thống cấp phát theo công văn', exact: true });
+    const original = page.getByRole('region', { name: 'Tài nguyên cấp phát theo công văn', exact: true });
     await original.getByRole('button', { name: 'Sửa RAM (GB) hàng 1', exact: true }).click();
     await page.getByRole('dialog').locator('input[name="value"]').fill('100');
     await page.getByRole('dialog').locator('#saveForm').click();
-    await expect(observer.getByRole('region', { name: 'Tài nguyên hệ thống cấp phát theo công văn', exact: true }).getByRole('cell', { name: '100', exact: true })).toBeVisible();
+    await expect(observer.getByRole('region', { name: 'Tài nguyên cấp phát theo công văn', exact: true }).getByRole('cell', { name: '100', exact: true })).toBeVisible();
     const before = (await readResource()).appendices[created.documentId];
     expect(before.sharedRows[0]['RAM (GB)']).toBe('100');
-    const actual = page.getByRole('region', { name: 'Tài nguyên cấp phát thực tế', exact: true });
+    const actual = page.getByRole('region', { name: 'Tài nguyên thực tế đã sử dụng', exact: true });
     await actual.getByRole('button', { name: 'Sửa RAM (GB) hàng 1', exact: true }).click();
     await page.getByRole('dialog').getByLabel('RAM (GB)', { exact: true }).fill('110');
     await page.getByRole('dialog').locator('#saveForm').click();
-    const observed = observer.getByRole('region', { name: 'Tài nguyên còn lại', exact: true });
-    await expect(observed.locator('.allocation-ratio.high')).toContainText('110%');
-    await expect(observed.locator('td').filter({ hasText: '-10' })).toContainText('110%');
+    const observed = observer.getByRole('region', { name: 'Tài nguyên thực tế đã sử dụng', exact: true });
+    await expect(observed.locator('.allocation-ratio.high')).toContainText('Đã dùng: 110,00%');
     const after = (await readResource()).appendices[created.documentId];
     expect(after.sharedRows).toEqual(before.sharedRows);
     expect(after.actualRows[0].actual['RAM (GB)']).toBe(110);
-    const remaining = page.getByRole('region', { name: 'Tài nguyên còn lại', exact: true });
-    await expect(remaining.getByRole('button', { name: 'Sửa RAM (GB) hàng 1', exact: true })).toHaveCount(0);
-    await original.getByRole('button', { name: 'Sửa License hàng 1', exact: true }).click();
-    await page.getByRole('dialog').locator('input[name="value"]').fill('License theo công văn');
-    await page.getByRole('dialog').locator('#saveForm').click();
-    await expect(remaining.getByText('License theo công văn', { exact: true })).toBeVisible();
-    await remaining.getByRole('button', { name: 'Sửa License hàng 1', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Tài nguyên còn lại', exact: true })).toHaveCount(0);
+    await actual.getByRole('button', { name: 'Sửa License hàng 1', exact: true }).click();
     const note = page.getByRole('dialog', { name: 'Sửa License' });
     await note.locator('input[name="value"]').fill('License đối chiếu');
     await page.evaluate(async ({ resourceId, documentId }) => {
@@ -638,7 +632,7 @@ test('admin onboarding, linked workspaces, history, and UI states', async ({ pag
       const row = appendix.actualRows.find(item => item.sourceKey === 'shared:0');
       await C12Api.patch(`/resources/${resourceId}/actual-allocations/${documentId}`, {
         version: latest.version, schemaVersion: appendix.schemaVersion,
-        rows: [{ ...row, remaining: { License: 'Bản sửa từ phiên khác' } }]
+        rows: [{ ...row, actual: { ...row.actual, License: 'Bản sửa từ phiên khác' } }]
       });
     }, { resourceId: resource.id, documentId: created.documentId });
     await note.locator('#saveForm').click();

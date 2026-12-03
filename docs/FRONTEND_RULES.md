@@ -123,3 +123,17 @@ Không tự chạy test/build trừ khi user yêu cầu. Khi được yêu cầu
 ## Calendar và Activity
 
 Widget mặc định hiển thị hôm nay theo giờ Việt Nam. Đổi tháng giữ ngày lọc cho đến khi chọn ngày khác. View All giữ ngày, từ khóa và vị trí đọc khi quay lại. Cập nhật realtime giới hạn trong vùng hoạt động để giữ form đang nhập. Tệp nghiệp vụ kiểm giới hạn 60 MB ở UI và gửi qua API. Ảnh theme có giới hạn riêng.
+
+### Thiết kế tài nguyên nguồn
+
+- Bố cục tab Cấp phát theo công văn lần lượt là tiêu đề và Tạo tài nguyên, thanh lọc, card Tài nguyên nguồn và bảng tổng hợp. Tách từng cụm theo chức năng bằng surface kính dùng token LIGHT/DARK hiện hành.
+- Thanh lọc dùng `.resource-v7-filters.source-demo-toolbar`, padding 8px 12px, gap 8px, chữ 12px. Ô tìm, select và nút cao 32px. Icon tìm kiếm 14px. Các mục tự xuống hàng khi hẹp. Thanh lọc chi phối cả bảng, biểu đồ và drawer chi tiết.
+- Card Tài nguyên nguồn có icon bánh răng bên phải với nhãn truy cập. Lưới biểu đồ 4 cột khi đủ chỗ và giảm dần khi khung hẹp. Trong mỗi card, tên loại nằm trên huy hiệu Tổng dùng `.badge-count`. Donut nằm bên trái, legend bốn dòng nằm bên phải. Ba dòng có chi tiết dùng nút. Còn lại tại nguồn hiển thị tổng.
+- Giữ thiết kế hiện tại của bảng **Tài nguyên cấp phát theo công văn** bằng `data-table resource-v7-table`. Dùng một bảng, giữ các cột định danh, hàng gộp theo đơn vị/cơ quan/hệ thống, nhóm cột công văn, header Disk theo schema và cuộn ngang trong vùng bảng. Lọc theo công văn chỉ hiển thị nhóm được chọn. Giữ Phóng to, Thêm cột, Thêm hàng và các thao tác hiện có. Chức năng tạo công văn nằm ở Danh mục văn bản.
+- Card Tài nguyên nguồn hiển thị trực tiếp trong tab Cấp phát theo công văn. Tab Cấp phát thực tế hiển thị hai bảng. Ô số ở bảng Tài nguyên thực tế đã sử dụng có dòng Đã dùng với hai chữ số thập phân.
+
+- Dùng nhãn **Đăng ký** trên biểu đồ cho dữ liệu chung của hai bảng cùng tên **Tài nguyên cấp phát theo công văn** tại hai tab. Dùng nhãn **Đã sử dụng** cho bảng Tài nguyên thực tế đã sử dụng.
+- Sau khi lưu hợp lệ ở bất kỳ bảng nào trong ba bảng, đồng bộ về cùng dữ liệu nguồn và cập nhật card/legend/drawer tương ứng theo bộ lọc đang chọn. Nếu màn biểu đồ đang đóng, dùng số mới nhất khi người dùng quay lại. Giữ focus, vị trí cuộn và draft đang nhập. Khi nhận Socket.IO, tải lại dữ liệu đã commit theo quyền. Cập nhật tỷ lệ Đã dùng tại ô thực tế khi mẫu số Đăng ký hoặc số Đã sử dụng đổi.
+
+
+Phase 1 đọc dữ liệu workspace hiện hữu. Hạn mức nhập qua giao diện chỉ giữ trong bộ nhớ của trang. Xem [đặc tả](SPEC.md#tài-nguyên-nguồn-và-tổng-hợp-cấp-phát) và [kế hoạch](implementation_update_main_resource_plan.md).
