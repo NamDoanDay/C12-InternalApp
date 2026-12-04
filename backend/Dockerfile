@@ -9,7 +9,7 @@ WORKDIR /app/backend
 COPY --from=dependencies /app/backend/node_modules ./node_modules
 COPY backend/package.json ./package.json
 COPY backend/src ./src
-COPY database /app/database
+COPY database/migrations /app/database/migrations
 COPY frontend/js/core/resource-header.js /app/frontend/js/core/resource-header.js
 RUN mkdir -p /app/storage/uploads && chown -R node:node /app
 USER node

@@ -12,3 +12,5 @@ storage/
 tests/e2e/.qa/
 test-results/
 playwright-report/
+k8s/.env.k8s
+backups/

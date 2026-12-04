@@ -1,0 +1,79 @@
+name: c12-internalapp
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-c12_internalapp}
+      MYSQL_USER: ${MYSQL_USER:-c12_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Configure MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Configure MYSQL_ROOT_PASSWORD}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -h 127.0.0.1 -uroot -Nse "SELECT 1"']
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+  backend:
+    image: ${C12_BACKEND_IMAGE:?Configure C12_BACKEND_IMAGE}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      API_PORT: 3000
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-c12_internalapp}
+      MYSQL_USER: ${MYSQL_USER:-c12_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Configure MYSQL_PASSWORD}
+      MYSQL_POOL_SIZE: ${MYSQL_POOL_SIZE:-10}
+      JWT_SECRET: ${JWT_SECRET:?Configure JWT_SECRET}
+      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      FILE_STORAGE_PROVIDER: ${FILE_STORAGE_PROVIDER:-filesystem}
+      FILE_STORAGE_DIR: /app/storage/uploads
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-}
+      MINIO_BUCKET: ${MINIO_BUCKET:-c12-attachments}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
+      ADMIN_PASSWORD_FILE: /run/secrets/admin_password
+      TRUST_PROXY: 'true'
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    secrets:
+      - admin_password
+    volumes:
+      - uploaded-files:/app/storage/uploads
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
+      start_period: 15s
+  frontend:
+    image: ${C12_FRONTEND_IMAGE:?Configure C12_FRONTEND_IMAGE}
+    restart: unless-stopped
+    ports:
+      - '${WEB_BIND_HOST:-127.0.0.1}:${WEB_PORT:-8080}:80'
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1/health/nginx']
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+volumes:
+  mysql-data:
+  uploaded-files:
+
+secrets:
+  admin_password:
+    file: ${C12_ADMIN_PASSWORD_FILE:-../secrets/admin_password}
+

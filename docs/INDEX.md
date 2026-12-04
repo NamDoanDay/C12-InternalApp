@@ -64,3 +64,6 @@ Chi tiết cách chạy SPA, lưu state và giới hạn bảo mật nằm trong
 ## Lưu ý sử dụng
 
 Frontend là SPA có API client: auth/workspace load và nghiệp vụ chính gọi API; Socket.IO client deduplicates event IDs và defer refresh khi modal mở. localStorage chỉ giữ tùy chọn giao diện/theme, không phải nguồn workspace/session nghiệp vụ. Backend có MySQL schema/bootstrap, CRUD các miền nghiệp vụ, notifications, resource XLSX, uploads và Socket.IO outbox có lease/retry/dead-letter/admin diagnostics. OpenAPI có DTO/query/policy/error metadata nhưng test chủ yếu kiểm cấu trúc; còn một số luồng legacy/profile, draft/conflict coverage, event audience cases, automated E2E và Compose lifecycle. Trạng thái theo [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md); không dùng dữ liệu workspace localStorage cũ để seed DB.
+
+Xem [chuyển máy bằng Docker Hub và thực hành Kubernetes](DOCKER_HUB_AND_KUBERNETES.md).
+Kế hoạch phát hành và chuyển máy chờ duyệt nằm tại [DOCKER_RELEASE_IMPLEMENTATION_PLAN.md](DOCKER_RELEASE_IMPLEMENTATION_PLAN.md).

@@ -249,3 +249,5 @@ docker compose --env-file .env -f deploy/docker-compose.yml logs --tail 80 backe
 Giữ volume MySQL, dữ liệu nghiệp vụ và tài khoản quản trị hiện tại. Migration 013 chỉ bổ sung bảng cấu hình và dòng kỹ thuật version 0. Công văn, schema phụ lục và ghi chú cấp phát cũ được giữ. Version 0 tiếp tục sinh schema mặc định hiện hành cho công văn mới. Cấu hình đầu tiên được nhập từ nút bánh răng **Tài nguyên nguồn** sau khi đã đăng nhập.
 
 Kiểm backend healthy, sau đó mở **Quản lý tài nguyên** và xác nhận card tải được, bộ lọc công văn đồng bộ với Excel và Nginx chuyển tiếp kết nối `/socket.io/`. Nếu card trả `NOT_FOUND` sau cập nhật frontend, kiểm image backend đã được build và service đã chạy với image mới. Nếu backend báo lỗi migration, giữ volume và kiểm log trước khi chạy lại. [Hợp đồng API](API_CONTRACT.md#tài-nguyên-nguồn) và [kết quả QA](testing-status.md).
+
+Xem [chuyển máy bằng Docker Hub và thực hành Kubernetes](DOCKER_HUB_AND_KUBERNETES.md).
