@@ -215,4 +215,4 @@ Các đường dẫn bên dưới dùng tiền tố `/api/v1`. Mọi vai trò c�
 
 Danh sách `GET /documents` trả `appendixColumns` cho Công văn theo schema riêng đã lưu, kể cả khi chưa có tài nguyên liên kết. Frontend và XLSX dùng chung mô hình header. XLSX giữ các nhóm Công văn trong phạm vi lọc và đóng băng đủ số hàng header.
 
-Nghiệm thu Phase 4 xác nhận rollback cấu hình và revision nếu ghi outbox thất bại, event phát sau commit đến hai phiên thật, và workbook giữ nhóm cột trong bộ lọc. Xem [bằng chứng QA](testing-status.md#resource-source-p4-mysql--pass--03122026).
+Nghiệm thu Phase 4 xác nhận rollback cấu hình và revision nếu ghi outbox thất bại, event phát sau commit đến hai phiên thật, và workbook giữ nhóm cột trong bộ lọc. Xem [bằng chứng QA](testing-status.md#a-tóm-tắt-các-bộ-kiểm-thử-đã-nghiệm-thu).

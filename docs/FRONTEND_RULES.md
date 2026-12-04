@@ -136,4 +136,4 @@ Widget mặc định hiển thị hôm nay theo giờ Việt Nam. Đổi tháng 
 - Sau khi lưu hợp lệ ở bất kỳ bảng nào trong ba bảng, đồng bộ về cùng dữ liệu nguồn và cập nhật card/legend/drawer tương ứng theo bộ lọc đang chọn. Nếu màn biểu đồ đang đóng, dùng số mới nhất khi người dùng quay lại. Giữ focus, vị trí cuộn và draft đang nhập. Khi nhận Socket.IO, tải lại dữ liệu đã commit theo quyền. Cập nhật tỷ lệ Đã dùng tại ô thực tế khi mẫu số Đăng ký hoặc số Đã sử dụng đổi.
 
 
-Từ Phase 3, frontend đọc tổng hợp/chi tiết từ API và lưu hạn mức kèm version. Giữ bản nháp khi lưu lỗi hoặc khi có cập nhật qua Socket.IO. Header bảng và XLSX dùng chung mô hình nhóm Disk/Block/File/Object và giữ nhãn cột legacy. Xem [đặc tả](SPEC.md#tài-nguyên-nguồn-và-tổng-hợp-cấp-phát) và [kế hoạch](implementation_update_main_resource_plan.md).
+Từ Phase 3, frontend đọc tổng hợp/chi tiết từ API và lưu hạn mức kèm version. Giữ bản nháp khi lưu lỗi hoặc khi có cập nhật qua Socket.IO. Header bảng và XLSX dùng chung mô hình nhóm Disk/Block/File/Object và giữ nhãn cột legacy. Xem [đặc tả](SPEC.md#tài-nguyên-nguồn-và-tổng-hợp-cấp-phát) và [hướng dẫn triển khai](DEPLOYMENT.md#triển-khai-tài-nguyên-nguồn).

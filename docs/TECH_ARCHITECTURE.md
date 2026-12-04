@@ -50,7 +50,7 @@ Frontend Thống kê gọi API Activity theo ngày Việt Nam. Drawer dùng cùn
 
 ### Kiến trúc tài nguyên nguồn dự kiến
 
-Cấu hình nguồn dùng chung sẽ lưu ở MySQL. API tổng hợp theo loại và phạm vi lọc, tái sử dụng định danh hàng cấp phát. Schema mới được cố định vào thời điểm tạo công văn. Xem [kế hoạch](implementation_update_main_resource_plan.md).
+Cấu hình nguồn dùng chung lưu ở MySQL. API tổng hợp theo loại và phạm vi lọc, tái sử dụng định danh hàng cấp phát. Schema mới được cố định vào thời điểm tạo công văn. Xem [hướng dẫn triển khai](DEPLOYMENT.md#triển-khai-tài-nguyên-nguồn).
 
 ### Tài nguyên nguồn Phase 2
 

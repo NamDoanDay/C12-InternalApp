@@ -22,7 +22,7 @@ Ngày rà soát: 27/11/2026. Đây là điểm vào duy nhất cho AI/IDE. Đọ
 
 | Nhu cầu | Tài liệu chuẩn |
 |---|---|
-| Hạn mức nguồn, báo cáo cấp phát, header nhóm công văn, Excel và nghiệm thu | [SPEC.md](SPEC.md#tài-nguyên-nguồn-và-tổng-hợp-cấp-phát), [Kế hoạch Tài nguyên nguồn](implementation_update_main_resource_plan.md), [Triển khai](DEPLOYMENT.md#triển-khai-tài-nguyên-nguồn) |
+| Hạn mức nguồn, báo cáo cấp phát, header nhóm công văn, Excel và nghiệm thu | [SPEC.md](SPEC.md#tài-nguyên-nguồn-và-tổng-hợp-cấp-phát), [Kết quả QA](testing-status.md#a-tóm-tắt-các-bộ-kiểm-thử-đã-nghiệm-thu), [Triển khai](DEPLOYMENT.md#triển-khai-tài-nguyên-nguồn) |
 | Task, workflow, bộ lọc, donut/Kanban/Table, chi tiết/bình luận/nhật ký | [SPEC.md §3](SPEC.md#3-quan-ly-cong-viec) |
 | Catalog văn bản và quan hệ với task/resource | [SPEC.md §4–6](SPEC.md#4-danh-muc-van-ban) |
 | Resource V7, bảng động, phụ lục theo Công văn, Excel, thêm/xóa hàng/cột, liên kết task | [SPEC.md §5–6](SPEC.md#5-quan-ly-tai-nguyen) |
@@ -64,5 +64,3 @@ Chi tiết cách chạy SPA, lưu state và giới hạn bảo mật nằm trong
 ## Lưu ý sử dụng
 
 Frontend là SPA có API client: auth/workspace load và nghiệp vụ chính gọi API; Socket.IO client deduplicates event IDs và defer refresh khi modal mở. localStorage chỉ giữ tùy chọn giao diện/theme, không phải nguồn workspace/session nghiệp vụ. Backend có MySQL schema/bootstrap, CRUD các miền nghiệp vụ, notifications, resource XLSX, uploads và Socket.IO outbox có lease/retry/dead-letter/admin diagnostics. OpenAPI có DTO/query/policy/error metadata nhưng test chủ yếu kiểm cấu trúc; còn một số luồng legacy/profile, draft/conflict coverage, event audience cases, automated E2E và Compose lifecycle. Trạng thái theo [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md); không dùng dữ liệu workspace localStorage cũ để seed DB.
-
-- [Kế hoạch cập nhật tài nguyên nguồn](implementation_update_main_resource_plan.md) — Phase 1 đã có demo giao diện, chờ duyệt nghiệp vụ.
