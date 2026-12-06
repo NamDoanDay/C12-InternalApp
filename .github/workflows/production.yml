@@ -1,0 +1,40 @@
+name: Publish C12 production
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: c12-production
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production-publish
+    env:
+      IMAGE: docker.io/dtntq1/c12-internalapp-release
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      RELEASE: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify
+        run: |
+          docker build --platform linux/amd64 --label org.opencontainers.image.revision="$GITHUB_SHA" --label io.c12.release="$RELEASE" -f backend/Dockerfile -t "$IMAGE:backend-$RELEASE" .
+          docker build --platform linux/amd64 --label org.opencontainers.image.revision="$GITHUB_SHA" --label io.c12.release="$RELEASE" -f deploy/frontend.Dockerfile -t "$IMAGE:frontend-$RELEASE" .
+          docker run --rm --entrypoint npm "$IMAGE:backend-$RELEASE" audit --omit=dev --package-lock=false --audit-level=high
+          docker run --rm --add-host backend:127.0.0.1 "$IMAGE:frontend-$RELEASE" nginx -t
+      - name: Publish release pair
+        run: |
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+          docker push "$IMAGE:backend-$RELEASE"
+          docker push "$IMAGE:frontend-$RELEASE"
+          head_sha=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [ "$head_sha" != "$GITHUB_SHA" ]; then
+            echo "main moved after this build started; keeping the current production release."
+            exit 0
+          fi
+          docker tag "$IMAGE:frontend-$RELEASE" "$IMAGE:frontend-production"
+          docker push "$IMAGE:frontend-production"

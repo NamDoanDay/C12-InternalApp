@@ -14,6 +14,14 @@ Khi chạy lại, ghi mã ca, lệnh hoặc file, mã lượt chạy, môi trư�
 
 ## A. Tóm tắt các bộ kiểm thử đã nghiệm thu
 
+**PROD-MINIKUBE-MANIFEST · PASS · 06/12/2026.** PowerShell Parser, Git Bash `bash -n` và `nginx -t` đạt. Minikube v1.39.0 chạy với Docker driver và Kubernetes v1.37.0, node Ready. Server dry-run đạt cho namespace, ConfigMap, MySQL và AIStor StatefulSet/Service, Job khởi tạo và hai Deployment/Service ứng dụng. Hai PVC đang dùng ở namespace `c12` vẫn Bound. Lượt đầu phát hiện template Job cũ là bất biến, đã đặt tên phiên bản Job mới và kiểm lại đạt.
+
+**PROD-IMAGE-BUILD · PASS · 06/12/2026.** Hai image ứng viên build bằng `docker build --no-cache --platform linux/amd64`. Backend `sha256:8c5d10b24a1fcde7401f4f8192062c3f86705d64110b1c4ecbb68215a05aec80`, frontend `sha256:47f22e2ea864dbdef30a6e3e7adfd922cb1edfa381cd119c2fb2804654739107`. Sau khi nâng `cross-spawn` lên 7.1.1, audit runtime không còn high/critical, còn 6 moderate trong cây ExcelJS. Kiểm tra tạo và đọc XLSX trong image backend đạt.
+
+**PROD-MINIKUBE-RUNTIME · PASS phần smoke · 06/12/2026.** Namespace riêng `c12-prod-qa-43756843` chạy MySQL, AIStor và Job cấp quyền. Sau khi sửa placeholder bị thiếu ở manifest và áp dụng đúng hai image `production-candidate`, cả hai Deployment rollout thành công, Nginx phục vụ trang, backend readiness phản hồi và tài khoản ứng dụng ghi/đọc/xóa được object thử. Lệnh liệt kê cuối của script thử thất bại vì PowerShell tách đối số `pods,pvc`; đã sửa cách truyền đối số tương ứng trong script bàn giao. Namespace QA đã được xóa. Luồng tự cài toàn bộ trên máy trắng và auto-update từ Hub còn chờ nghiệm thu.
+
+**PROD-CI-TARGET · SKIP · 06/12/2026.** Còn cần chạy GitHub Actions với secret của environment phát hành và kiểm đường truyền GitHub → Docker Hub → scheduler trên máy đích. Cần nghiệm thu ứng dụng qua HTTPS, Socket.IO và đọc lại dữ liệu sau restart trên máy đó.
+
 **DOCKER-RELEASE-P2-QA · PASS · 04/12/2026.** Lượt `c12-release-phase2-qa` dùng `docker compose --env-file .env.example -p c12-release-phase2-qa -f deploy/compose.release.yml` với secret tạm và volume riêng. Các bước `pull`, `up -d --wait`, smoke test Node qua Nginx và `restart` đã chạy. Đã xác nhận đăng nhập/đổi mật khẩu bootstrap, API tạo văn bản, nhận `document.created` qua WebSocket ở phiên thứ hai, tải lên/tải xuống tệp, đăng nhập bằng mật khẩu đã đổi và đọc lại văn bản/tệp sau restart. Đã dọn project QA. Chạy bằng script tạm truyền vào Node, không tạo file test trong repo.
 
 **DOCKER-RELEASE-P2-TARGET · SKIP · 04/12/2026.** Chưa có quyền truy cập máy đích. Cần xác nhận kiến trúc và kiểm pull/restore, đăng nhập, WebSocket, đọc dữ liệu MySQL và tệp MinIO thực tế sau restart theo [kế hoạch phát hành](DOCKER_RELEASE_IMPLEMENTATION_PLAN.md#phase-2--phát-hành-riêng-tư-và-chuyển-máy).

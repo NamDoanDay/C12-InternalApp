@@ -1,5 +1,14 @@
 # Kế hoạch đóng gói và chuyển C12 sang máy mới
 
+## Bổ sung ngày 06/12/2026 — Máy chính thức Windows và Minikube
+
+- [x] Dùng bộ manifest riêng tại `deploy/production/k8s/` với MySQL, AIStor, PVC và Job tạo bucket giới hạn quyền. Tái sử dụng tên Service nội bộ của C12.
+- [x] Tạo script cài đặt, khởi tạo và cập nhật theo cặp image phát hành. Thêm workflow GitHub Actions và [hướng dẫn Windows](../guide.md).
+- [x] Kiểm cú pháp PowerShell, Bash, Nginx và server dry-run trên Minikube v1.37.0. Dọn ba container thử C12 đã dừng và xác nhận PVC MySQL/AIStor đang dùng vẫn Bound.
+- [x] Build sạch hai image ứng viên Linux AMD64. Xác minh checksum SHA256 kubectl v1.37.0 và xác nhận MySQL/AIStor đã nạp vào Minikube. Audit runtime đạt ngưỡng high, còn 6 cảnh báo moderate từ chuỗi phụ thuộc ExcelJS. Kiểm tra ghi/đọc XLSX đã đạt.
+- [ ] Chạy workflow phát hành bằng GitHub Environment `production-publish`, xác nhận Docker Hub cập nhật tag trỏ tới cặp image và máy đích nhận bản mới.
+- [ ] Xác nhận HTTPS/WebSocket, sao lưu ngoài máy và nghiệm thu restart trên máy chính thức trước khi chuyển người dùng.
+
 Trạng thái **Phase 2 đã phát hành v1.0.0, đang chờ nghiệm thu máy đích**. Thực hiện theo thứ tự và ghi kết quả từng mục. Repository Docker Hub riêng tư là `dtntq1/c12-internalapp-release`. Compose là đường triển khai chính. Kubernetes dùng cho lab riêng.
 
 ## Phase 1 — Sao lưu, build sạch và kiểm Compose

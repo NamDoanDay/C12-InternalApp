@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: c12-app-config
+  namespace: c12
+  labels:
+    app.kubernetes.io/part-of: c12-internalapp
+data:
+  NODE_ENV: "production"
+  API_PORT: "3000"
+  MYSQL_HOST: "mysql"
+  MYSQL_PORT: "3306"
+  MYSQL_DATABASE: "c12_internalapp"
+  MYSQL_USER: "c12_app"
+  MYSQL_POOL_SIZE: "10"
+  JWT_ACCESS_TTL: "15m"
+  COOKIE_SECURE: "true"
+  FILE_STORAGE_PROVIDER: "minio"
+  FILE_STORAGE_DIR: "/app/storage/uploads"
+  MINIO_ENDPOINT: "http://minio:9000"
+  MINIO_BUCKET: "c12-production-attachments"
+  ADMIN_PASSWORD_FILE: "/run/secrets/admin_password"
+  TRUST_PROXY: "true"
+  TZ: "Asia/Ho_Chi_Minh"

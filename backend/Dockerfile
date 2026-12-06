@@ -12,7 +12,7 @@ COPY backend/package.json ./package.json
 COPY backend/src ./src
 COPY database/migrations /app/database/migrations
 COPY frontend/js/core/resource-header.js /app/frontend/js/core/resource-header.js
-RUN mkdir -p /app/storage/uploads && chown -R node:node /app
+RUN mkdir -p /app/storage/uploads && chown node:node /app/storage/uploads
 USER node
 EXPOSE 3000
 CMD ["node", "src/server.js"]

@@ -67,3 +67,5 @@ Frontend là SPA có API client: auth/workspace load và nghiệp vụ chính g�
 
 Xem [chuyển máy bằng Docker Hub và thực hành Kubernetes](DOCKER_HUB_AND_KUBERNETES.md).
 Theo dõi checklist phát hành và chuyển máy tại [DOCKER_RELEASE_IMPLEMENTATION_PLAN.md](DOCKER_RELEASE_IMPLEMENTATION_PLAN.md).
+
+Quy trình Windows Minikube, MySQL, AIStor và CI/CD chính thức nằm trong [guide.md](../guide.md).
