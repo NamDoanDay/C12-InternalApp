@@ -1,13 +1,13 @@
 # Kế hoạch đóng gói và chuyển C12 sang máy mới
 
-Trạng thái **Chờ duyệt**. Sau khi người dùng duyệt, thực hiện theo thứ tự và ghi kết quả từng mục. Đích Docker Hub dự kiến là repository riêng tư mới `dtntq1/c12-internalapp-release`. Compose là đường triển khai chính. Kubernetes dùng cho lab riêng.
+Trạng thái **Phase 2 đã phát hành v1.0.0, đang chờ nghiệm thu máy đích**. Thực hiện theo thứ tự và ghi kết quả từng mục. Repository Docker Hub riêng tư là `dtntq1/c12-internalapp-release`. Compose là đường triển khai chính. Kubernetes dùng cho lab riêng.
 
 ## Phase 1 — Sao lưu, build sạch và kiểm Compose
 
-- [ ] Kiểm kê volume MySQL, volume uploads và bucket MinIO đang được sử dụng. Ghi phiên bản MySQL nguồn, chế độ lưu tệp và kiến trúc máy đích.
-- [ ] Sao lưu SQL kèm migration ledger và bản sao tệp theo cùng thời điểm. Kiểm checksum và diễn tập restore trên volume QA theo [hướng dẫn sao lưu](DEPLOYMENT.md#sao-lưu-và-khôi-phục). Giữ tài khoản, password hash và volume nguồn.
-- [ ] Kiểm Docker build context để loại secret, backup và dữ liệu vận hành. Build frontend/Nginx và backend/Socket.IO từ các Dockerfile hiện có.
-- [ ] Dùng `deploy/compose.release.yml` với project, cổng và volume QA riêng. Kiểm frontend, health, đăng nhập, API, realtime và tải tệp. Ghi bằng chứng và kiến trúc image.
+- [x] Kiểm kê volume MySQL, volume uploads và bucket MinIO đang được sử dụng. Ghi phiên bản MySQL nguồn, chế độ lưu tệp và kiến trúc bản build. Kiến trúc máy đích xác nhận trước khi push ở Phase 2.
+- [x] Sao lưu SQL kèm migration ledger và bản sao tệp theo cùng thời điểm. Kiểm checksum và diễn tập restore trên volume QA theo [hướng dẫn sao lưu](DEPLOYMENT.md#sao-lưu-và-khôi-phục). Giữ tài khoản, password hash và volume nguồn.
+- [x] Kiểm Docker build context để loại secret, backup và dữ liệu vận hành. Build frontend/Nginx và backend/Socket.IO từ các Dockerfile hiện có.
+- [x] Dùng `deploy/compose.release.yml` với project, cổng và volume QA riêng. Kiểm frontend, health, đăng nhập, API, realtime và tải tệp. Ghi bằng chứng và kiến trúc image.
 
 ```powershell
 docker build --pull --no-cache -f backend/Dockerfile -t c12-backend:release .
@@ -15,12 +15,23 @@ docker build --pull --no-cache -f deploy/frontend.Dockerfile -t c12-frontend:rel
 docker compose --env-file <env-qa> -p c12-release-qa -f deploy/compose.release.yml up -d --wait
 ```
 
+Kết quả 04/12/2026. MySQL nguồn 8.4.13. Bộ backup nội bộ tại `backups/phase1-20261204-091206/` gồm dump SQL, archive hai volume, bản sao bucket và SHA-256. Clone chỉ đọc volume nguồn khi tạo archive. Restore QA xác nhận 13 migration, SHA-256 của bốn object khớp với SQL và giải nén/đối chiếu archive uploads. Chưa nạp object vào bucket MinIO trên máy đích. Bản sao lưu nằm trong đường dẫn đã bỏ qua bởi Git và Docker build context.
+
+Compose QA `c12-release-qa-9e52385976` PASS frontend/Nginx, JWT, API, WebSocket Socket.IO giữa hai phiên và vòng tải lên/tải xuống tệp. Hai image `c12-backend:release` và `c12-frontend:release` là Linux AMD64. Volume nguồn vẫn còn và stack QA đã dọn. Bản build đầu báo 5 mục audit, gồm 1 critical. Đã vá, build lại backend và xác minh npm audit hiện báo 0 cho cả cây backend đầy đủ lẫn bộ runtime. Hồi quy Docker và multipart AIStor QA đã qua. Xem [kết quả kiểm thử](testing-status.md).
+
 ## Phase 2 — Phát hành riêng tư và chuyển máy
 
-- [ ] Tạo repository Private mới và xác minh quyền truy cập. Dùng hai tag cùng phiên bản, kiểm kiến trúc và lưu digest sau khi push.
-- [ ] Rà soát `.env.example` và bộ triển khai. Trên máy đích đặt `.env` cạnh `.env.example` tại thư mục gốc, đặt tệp bootstrap tại `secrets/admin_password` và cấu hình bí mật tại máy đích.
+- [x] Chạy lại npm audit runtime (0 lỗ hổng). Tạo repository Private mới, push và pull hai tag v1.0.0. Image phát hành dùng Linux AMD64.
+- [x] Cập nhật `.env.example` và rà soát bộ triển khai. Hướng dẫn đặt `.env` cạnh `.env.example` tại thư mục gốc, tạo tệp bootstrap tại `secrets/admin_password` và thiết lập bí mật trên máy đích.
+- [ ] Xác nhận máy đích dùng Docker Engine Linux AMD64. Nếu là ARM64, cần phát hành image tương ứng trước khi chạy trên máy đó.
 - [ ] Cài Docker Desktop và Compose trên máy đích. Pull image bằng tài khoản có quyền đọc. Với chuyển dữ liệu, khởi động riêng MySQL, khôi phục SQL và tệp trước khi chạy backend. Với cài trắng, bootstrap chỉ thực thi trên database mới.
+- [x] Nghiệm thu bản kéo từ Hub trên Compose QA riêng `c12-release-phase2-qa`. Frontend/Nginx, MySQL, API, đăng nhập/đổi mật khẩu bootstrap, nhận sự kiện Socket.IO giữa hai phiên và tải lên/tải xuống đều PASS. Sau restart, mật khẩu đã đổi vẫn dùng được, văn bản còn trong MySQL và tệp tải xuống khớp nội dung. Stack và volume QA đã được dọn.
 - [ ] Nghiệm thu đăng nhập, API, realtime, tệp và dữ liệu sau restart. Giữ máy nguồn cho tới khi xác nhận bản đích.
+
+| Tag trong repository riêng tư | Digest do Docker Hub trả về |
+|---|---|
+| `backend-v1.0.0` | `sha256:18ac6c6ba20e41863482c375d348c7749158dc89b58666c604b91b4066724326` |
+| `frontend-v1.0.0` | `sha256:621f1bcd087ebf0708602f18ebd156c0c489f4b9ced4ea63e943234e305d2b1c` |
 
 ```powershell
 docker login

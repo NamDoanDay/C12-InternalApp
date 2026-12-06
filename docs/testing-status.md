@@ -14,6 +14,10 @@ Khi chạy lại, ghi mã ca, lệnh hoặc file, mã lượt chạy, môi trư�
 
 ## A. Tóm tắt các bộ kiểm thử đã nghiệm thu
 
+**DOCKER-RELEASE-P2-QA · PASS · 04/12/2026.** Lượt `c12-release-phase2-qa` dùng `docker compose --env-file .env.example -p c12-release-phase2-qa -f deploy/compose.release.yml` với secret tạm và volume riêng. Các bước `pull`, `up -d --wait`, smoke test Node qua Nginx và `restart` đã chạy. Đã xác nhận đăng nhập/đổi mật khẩu bootstrap, API tạo văn bản, nhận `document.created` qua WebSocket ở phiên thứ hai, tải lên/tải xuống tệp, đăng nhập bằng mật khẩu đã đổi và đọc lại văn bản/tệp sau restart. Đã dọn project QA. Chạy bằng script tạm truyền vào Node, không tạo file test trong repo.
+
+**DOCKER-RELEASE-P2-TARGET · SKIP · 04/12/2026.** Chưa có quyền truy cập máy đích. Cần xác nhận kiến trúc và kiểm pull/restore, đăng nhập, WebSocket, đọc dữ liệu MySQL và tệp MinIO thực tế sau restart theo [kế hoạch phát hành](DOCKER_RELEASE_IMPLEMENTATION_PLAN.md#phase-2--phát-hành-riêng-tư-và-chuyển-máy).
+
 | Phạm vi | Trạng thái và bằng chứng | File |
 |---|---|---|
 | Tài nguyên nguồn, REST, MySQL, rollback/outbox, schema công văn và Excel | PASS 2/2, không FAIL/SKIP. MySQL 8.4 QA, `npm run test:e2e:mysql-integration`, lượt `c12-e2e-it-b12f102953` ngày 03/12/2026. | Gỡ `backend/src/modules/resources/source-configuration.integration.test.js`. |
@@ -26,6 +30,18 @@ Khi chạy lại, ghi mã ca, lệnh hoặc file, mã lượt chạy, môi trư�
 Kiểm tra sau khi dọn ngày 04/12/2026. Runner MySQL tìm thấy 0 ca và không chạy test. Playwright `--list` tìm thấy 1 ca trong `application.spec.js` và không thực thi ca đó.
 
 Mục ALLOC-04 của bảng Còn lại cũ đã đóng vì giao diện hiện hành không còn bảng đó. Phạm vi trình duyệt còn mở nằm ở phần B.
+
+### DOCKER-RELEASE-P1 · PASS · 04/12/2026
+
+- Backup đọc từ volume nguồn và MinIO. Lượt đầu sai alias cổng 9000 và lỗi khi tính checksum trên chính file manifest đang mở. Sau khi dùng cổng AIStor 19000 và loại manifest khỏi tập đầu vào, xác minh cả 7 file đầu vào.
+- Stack `c12-release-qa-9e52385976` chạy từ hai image Linux AMD64 build sạch. Frontend/Nginx, auth/API, sự kiện tài liệu qua hai phiên WebSocket và tệp tải lên/tải xuống đều PASS.
+- Restore biệt lập giữ đủ 13 migration. Bốn object khớp SHA-256 trong SQL, archive uploads giải nén và đối chiếu thành công. Hai volume nguồn được giữ nguyên. Chưa restore sang máy đích hoặc nạp object vào MinIO đích.
+
+### DOCKER-RELEASE-DEPS · PASS · 04/12/2026
+
+- `npm --prefix backend audit` và `npm --prefix backend audit --omit=dev` báo 0 mục sau khi cập nhật `cross-spawn`, decoder, `stream-json` và `ws`. Phạm vi là dependency npm của backend.
+- Lượt `c12-e2e-060f51c944b7` FAIL khởi động vì MinIO 8.0.7 dùng đường dẫn parser cũ trên Linux. Hook `backend/scripts/patch-minio.mjs` điều chỉnh import, factory và tương thích decoder ESM. Docker build thành công và lượt Playwright `c12-e2e-978759854105` đạt 1/1.
+- Adapter MinIO qua Node trên Windows đạt upload multipart 19 MiB, ba phần, tải lại khớp SHA-256, xóa tệp và kiểm lỗi tệp thiếu trên bucket AIStor QA riêng. Docker đã kiểm nạp adapter trên Linux. Đường Docker → AIStor qua `host.docker.internal:19000` từ chối kết nối trong lượt này, nên phần trao đổi S3 được xác minh qua Windows localhost.
 
 ## B. Các chức năng, kịch bản chưa kiểm thử hoặc cần kiểm thử lại
 

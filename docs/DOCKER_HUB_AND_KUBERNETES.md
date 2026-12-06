@@ -29,13 +29,13 @@ Backend gồm Express, Socket.IO, runtime và migrations. Frontend nhúng HTML/C
 Tạo repository **Private** cho ứng dụng nội bộ. Ví dụ dùng cùng repository với hai tag theo phiên bản. Dùng tài khoản có quyền ghi và nhập Docker Hub access token qua prompt đăng nhập. [Hướng dẫn Docker Hub](https://docs.docker.com/docker-hub/repos/manage/hub-images/push/)
 
 ```powershell
-$namespace = 'your-dockerhub-namespace'
+$repository = 'dtntq1/c12-internalapp-release'
 $version = 'v1.0.0'
 docker login
-docker tag c12-backend:release "${namespace}/internalapp:backend-${version}"
-docker tag c12-frontend:release "${namespace}/internalapp:frontend-${version}"
-docker push "${namespace}/internalapp:backend-${version}"
-docker push "${namespace}/internalapp:frontend-${version}"
+docker tag c12-backend:release "${repository}:backend-${version}"
+docker tag c12-frontend:release "${repository}:frontend-${version}"
+docker push "${repository}:backend-${version}"
+docker push "${repository}:frontend-${version}"
 ```
 
 Giữ cặp tag đã xác nhận hoặc ghi digest `sha256:…` để máy đích lấy đúng bản. Cài Docker Desktop theo yêu cầu Windows, bật WSL 2 và chạy chế độ Linux containers. Mở Docker Desktop, chờ Engine chạy. Máy chạy Compose chỉ cần Docker Desktop, Compose và PowerShell. [Cài Docker Desktop trên Windows](https://docs.docker.com/desktop/setup/install/windows-install/)
@@ -43,9 +43,10 @@ Giữ cặp tag đã xác nhận hoặc ghi digest `sha256:…` để máy đíc
 ```powershell
 docker version
 docker compose version
+docker info --format '{{.OSType}}/{{.Architecture}}'
 ```
 
-Chép `.env.example` và `deploy/compose.release.yml` để có cây sau. Với bản chuyển dữ liệu, chuyển riêng bản backup và secret qua kênh bảo mật.
+Chép `.env.example` và `deploy/compose.release.yml` để có cây sau. Bản v1.0.0 dùng Linux AMD64 (`x86_64` trong Docker Engine). Với bản chuyển dữ liệu, chuyển riêng bản backup và secret qua kênh bảo mật.
 
 ```text
 C:\C12-InternalApp\
@@ -74,7 +75,7 @@ Dán vào `JWT_SECRET`. Đặt `WEB_PORT=8080`, `WEB_BIND_HOST=127.0.0.1` và `C
 Tệp `secrets/admin_password` chứa một dòng mật khẩu bootstrap do bạn chọn. Ở database mới, tài khoản `admin` dùng mật khẩu đó và đổi ở lần đầu. Với database đã restore kèm ledger, tiếp tục dùng tài khoản và mật khẩu đã lưu. Giữ `.env` và tệp secret ngoài Git và Docker Hub.
 
 ```powershell
-docker login
+docker login --username dtntq1
 docker compose --env-file .env -f deploy/compose.release.yml pull
 docker compose --env-file .env -f deploy/compose.release.yml up -d --wait
 docker compose --env-file .env -f deploy/compose.release.yml ps
