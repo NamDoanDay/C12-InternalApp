@@ -25,6 +25,8 @@ docker login --username dtntq1
 
 ## 3. Khởi tạo Kubernetes và mở ứng dụng
 
+Từ thư mục `production` trên máy đích, chạy lệnh dưới đây sau khi đăng nhập Docker Hub. Script gọi `release.ps1` để tự kéo tag `frontend-production` và tìm hai image cùng mã phát hành. Để kiểm tra tag riêng trước khi cài, có thể chạy `docker buildx imagetools inspect docker.io/dtntq1/c12-internalapp-release:frontend-production`.
+
 ```powershell
 powershell.exe -NoProfile -File .\initk8s.ps1
 ```
@@ -45,6 +47,8 @@ $kubectl = Join-Path $env:LOCALAPPDATA 'Programs/Kubernetes/kubectl-1.37.0/kubec
 1. Trong GitHub repo, thêm environment `production-publish` với secrets `DOCKERHUB_USERNAME` và `DOCKERHUB_TOKEN`. Token cần quyền push vào repository riêng tư `dtntq1/c12-internalapp-release`.
 2. Commit rồi push vào `main`. GitHub Actions build Linux AMD64, kiểm npm audit và Nginx, push hai image theo SHA commit và mã lượt build rồi cập nhật tag `frontend-production`. Đợi lần chạy đầu tiên xanh trước khi khởi tạo ở bước 3.
 3. Sau khi khởi tạo lần đầu thành công, bật lịch cập nhật bằng tài khoản Windows đang vận hành Docker.
+
+Nếu Docker báo thiếu `frontend-production`, kiểm tra bước **Publish release pair** trong GitHub Actions. Lỗi `username is empty` nghĩa là workflow chưa nhận `DOCKERHUB_USERNAME`. Điền cả hai secret vào đúng environment và chạy lại workflow. Tag `frontend-v1.0.0` thuộc quy trình Compose cũ và không chứa metadata chỉ tới cặp image production.
 
 ```powershell
 powershell.exe -NoProfile -File .\enable-updates.ps1

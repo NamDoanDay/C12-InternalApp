@@ -17,7 +17,11 @@ function Apply-Manifest($manifest) {
 }
 function Deploy-Release {
     $pointer = "${repository}:frontend-production"
-    Run docker @('pull','--platform','linux/amd64',$pointer)
+    try {
+        Run docker @('pull','--platform','linux/amd64',$pointer)
+    } catch {
+        throw "Cannot pull $pointer. Verify Docker Hub login and read access, then check that Publish C12 production completed successfully. $($_.Exception.Message)"
+    }
     $pointerInfo = (Run docker @('image','inspect',$pointer) | Out-String | ConvertFrom-Json)
     $release = $pointerInfo[0].Config.Labels.'io.c12.release'
     if ($release -notmatch '^[0-9a-f]{40}-[0-9]+-[0-9]+$') { throw 'Invalid production release ID.' }

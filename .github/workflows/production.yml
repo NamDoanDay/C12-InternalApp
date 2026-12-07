@@ -20,6 +20,12 @@ jobs:
       RELEASE: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check Docker Hub credentials
+        run: |
+          if [[ -z "$DOCKERHUB_USERNAME" || -z "$DOCKERHUB_TOKEN" ]]; then
+            echo "::error::Set DOCKERHUB_USERNAME and DOCKERHUB_TOKEN in GitHub Environment production-publish."
+            exit 1
+          fi
       - name: Build and verify
         run: |
           docker build --platform linux/amd64 --label org.opencontainers.image.revision="$GITHUB_SHA" --label io.c12.release="$RELEASE" -f backend/Dockerfile -t "$IMAGE:backend-$RELEASE" .
