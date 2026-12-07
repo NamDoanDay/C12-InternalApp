@@ -69,3 +69,5 @@ Xem [chuyển máy bằng Docker Hub và thực hành Kubernetes](DOCKER_HUB_AND
 Theo dõi checklist phát hành và chuyển máy tại [DOCKER_RELEASE_IMPLEMENTATION_PLAN.md](DOCKER_RELEASE_IMPLEMENTATION_PLAN.md).
 
 Quy trình Windows Minikube, MySQL, AIStor và CI/CD chính thức nằm trong [guide.md](../guide.md).
+
+[Guide line](../guide%20line.md) là điểm bắt đầu cho source development C12-App và các máy đích.

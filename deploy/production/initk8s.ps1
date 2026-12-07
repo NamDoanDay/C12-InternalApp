@@ -1,5 +1,8 @@
 . "$PSScriptRoot/release.ps1"
 Set-Location $PSScriptRoot
+$pointer = "${repository}:frontend-production"
+Write-Host 'Checking the published release before changing Kubernetes resources.'
+Run docker @('buildx','imagetools','inspect',$pointer) | Out-Null
 $config = @{}
 foreach ($line in Get-Content -LiteralPath '.env') {
     if ($line -match '^\s*(#|$)') { continue }
