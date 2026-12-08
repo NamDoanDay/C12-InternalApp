@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $productionDir = $PSScriptRoot
 $kubectl = Join-Path $env:LOCALAPPDATA 'Programs/Kubernetes/kubectl-1.37.0/kubectl.exe'
 $minikube = Join-Path $env:LOCALAPPDATA 'Programs/Kubernetes/Minikube/minikube.exe'
-$env:Path += ";$env:ProgramFiles\Docker\Docker\resources\bin"
+$env:Path += ";$env:ProgramFiles\Docker\Docker\resources\bin;$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin"
 $repository = 'docker.io/dtntq1/c12-internalapp-release'
 function Run($exe, [string[]]$arguments) {
     & $exe @arguments

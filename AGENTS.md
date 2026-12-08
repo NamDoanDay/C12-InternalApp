@@ -13,6 +13,8 @@ Chỉ chạy test/build thuộc phase đang làm và dùng database/volume test 
 
 ## Trạng thái source hiện tại
 
+- C12-App là vai trò development của repository. Các máy đích dùng image từ Docker Hub và bộ `deploy/production/`. Xem [guide.md](guide.md) để phát hành, cài mới và đồng bộ phiên bản. Mật khẩu, token và khóa ký chỉ lấy từ cấu hình bí mật của môi trường. Giữ PVC khi cập nhật.
+
 - Lưu trữ link ghi qua API/MySQL và nhận sự kiện Socket.IO. Khóa cũ `c12-shared-links-v1` chỉ dùng để tra cứu; không tự import hoặc xóa.
 
 - `frontend/index.html` là entry SPA HTML/CSS/JavaScript thuần. Root `index.html` là preview tài liệu.

@@ -4,13 +4,50 @@ function Run($exe, [string[]]$arguments) {
     & $exe @arguments
     if ($LASTEXITCODE) { throw "$exe failed ($LASTEXITCODE)." }
 }
-if (!(Get-Command docker -ErrorAction SilentlyContinue) -and !(Test-Path "$env:ProgramFiles/Docker/Docker/resources/bin/docker.exe")) {
-    Run winget @('install','--exact','--id','Docker.DockerDesktop','--accept-source-agreements','--accept-package-agreements')
-    throw 'Open Docker Desktop, complete initialization or reboot, then rerun setup.ps1.'
+function Read-Probe($exe, [string[]]$arguments) {
+    # Windows PowerShell 5.1 can turn redirected native stderr into a terminating error.
+    $ErrorActionPreference = 'Continue'
+    $output = & $exe @arguments 2>$null
+    if ($LASTEXITCODE -eq 0) { $output }
 }
-$env:Path += ";$env:ProgramFiles\Docker\Docker\resources\bin"
-if ((docker info --format '{{.OSType}}/{{.Architecture}}') -ne 'linux/x86_64') {
-    throw 'Start Docker Desktop in Linux/AMD64 mode, then rerun setup.ps1.'
+$dockerDirs = @(
+    (Join-Path $env:ProgramFiles 'Docker/Docker/resources/bin'),
+    (Join-Path $env:LOCALAPPDATA 'Programs/DockerDesktop/resources/bin')
+)
+$env:Path += ';' + ($dockerDirs -join ';')
+if (!(Get-Command docker.exe -ErrorAction SilentlyContinue)) {
+    if (!(Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+        throw 'WinGet is missing. Install or update Microsoft App Installer, then rerun this setup.'
+    }
+    if (!(Read-Probe 'wsl.exe' @('--version'))) {
+        Write-Host 'Preparing WSL 2 for Docker Desktop...'
+        wsl.exe --install --no-distribution
+        if ($LASTEXITCODE -eq 3010) {
+            throw 'Windows requires a reboot after enabling WSL 2. Reboot and rerun setup.ps1.'
+        }
+        if ($LASTEXITCODE) { throw 'WSL 2 installation failed. Run setup as Administrator and check Windows virtualization settings.' }
+    }
+    Run winget @('install','--exact','--id','Docker.DockerDesktop','--accept-source-agreements','--accept-package-agreements')
+    if (!(Get-Command docker.exe -ErrorAction SilentlyContinue)) {
+        throw 'Docker Desktop installation finished but docker.exe is unavailable. Reboot if requested, then rerun setup.ps1.'
+    }
+}
+$engineArgs = @('info','--format','{{.OSType}}/{{.Architecture}}')
+$engine = Read-Probe 'docker.exe' $engineArgs
+if (!$engine) {
+    Write-Host 'Starting Docker Desktop and waiting for Docker Engine...'
+    Run docker @('desktop','start','--timeout','120')
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        $engine = Read-Probe 'docker.exe' $engineArgs
+        if ($engine) { break }
+        Start-Sleep -Seconds 2
+    }
+    if (!$engine) {
+        throw 'Docker Desktop started but Docker Engine did not respond. Check Docker Desktop for a first-run prompt, pending reboot, or WSL/virtualization error.'
+    }
+}
+if ($engine -notin @('linux/x86_64','linux/amd64')) {
+    throw "Docker Engine reported $engine. C12 requires the Linux AMD64 engine."
 }
 $miniDir = Join-Path $env:LOCALAPPDATA 'Programs/Kubernetes/Minikube'
 $kubeDir = Join-Path $env:LOCALAPPDATA 'Programs/Kubernetes/kubectl-1.37.0'
@@ -37,7 +74,7 @@ $userPath = [Environment]::GetEnvironmentVariable('Path','User')
 if (($userPath -split ';') -notcontains $miniDir) {
     [Environment]::SetEnvironmentVariable('Path', "$miniDir;$userPath", 'User')
 }
-$env:Path = "$miniDir;$env:Path"
+$env:Path = "$miniDir;$kubeDir;$env:Path"
 if (!(Test-Path '.env')) { Copy-Item .env.example .env }
 Run $minikube @('start','-p','minikube','--driver=docker','--kubernetes-version=v1.37.0')
 Run $kubectl @('--context=minikube','wait','--for=condition=Ready','node/minikube','--timeout=300s')

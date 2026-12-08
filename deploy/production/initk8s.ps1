@@ -13,7 +13,11 @@ $secretKeys = 'MYSQL_PASSWORD','MYSQL_ROOT_PASSWORD','JWT_SECRET','MINIO_ROOT_US
 foreach ($key in $secretKeys) {
     if ($config[$key] -notmatch '^\S+$') { throw "Set $key in .env." }
 }
-if ($config.JWT_SECRET.Length -lt 32 -or $config.MINIO_ROOT_PASSWORD.Length -lt 8 -or $config.MINIO_SECRET_KEY.Length -lt 8 -or $config.MINIO_ROOT_USER -eq $config.MINIO_ACCESS_KEY) { throw 'Check signing key length and separate MinIO credentials.' }
+if ($config.JWT_SECRET.Length -lt 32) { throw 'JWT_SECRET must have at least 32 characters in .env.' }
+foreach ($key in 'MINIO_ROOT_PASSWORD','MINIO_SECRET_KEY') {
+    if ($config[$key].Length -lt 8) { throw "$key must have at least 8 characters in .env." }
+}
+if ($config.MINIO_ROOT_USER -eq $config.MINIO_ACCESS_KEY) { throw 'MINIO_ACCESS_KEY must be different from MINIO_ROOT_USER in .env.' }
 if ($config.FILE_STORAGE_PROVIDER -ne 'minio' -or $config.MINIO_ENDPOINT -ne 'http://minio:9000') { throw 'Use MinIO through the internal service.' }
 if ($config.MINIO_BUCKET -notmatch '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$') { throw 'Invalid bucket name.' }
 foreach ($key in 'MYSQL_DATABASE','MYSQL_USER') {

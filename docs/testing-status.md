@@ -14,6 +14,22 @@ Khi chạy lại, ghi mã ca, lệnh hoặc file, mã lượt chạy, môi trư�
 
 ## A. Tóm tắt các bộ kiểm thử đã nghiệm thu
 
+**INIT-MINIO-IDENTITY · PASS.** Ca PowerShell xác nhận `initk8s.ps1` báo đúng tên hai biến khi tài khoản MinIO quản trị và tài khoản ứng dụng trùng nhau, rồi cho cấu hình đi tiếp khi tách hai tên. Trên máy c17, cấu hình đã vượt qua bước kiểm tra và tạo namespace, Secret, ConfigMap cùng các StatefulSet sau khi tách tài khoản.
+
+**SETUP-PS51-NATIVE-STDERR · PASS · 08/12/2026.** Chạy ca hồi quy bằng `powershell.exe` với `$ErrorActionPreference = 'Stop'`. Lệnh dò giả lập phát cả stdout và stderr rồi thoát mã 1. Hàm dò mới không dừng script và bỏ stdout của lệnh lỗi. Lệnh thoát mã 0 trả lại kiến trúc Engine như mong đợi.
+
+**SETUP-DOCKER-START · PASS phần khởi động Engine.** Docker Desktop ban đầu dừng và pipe Linux Engine chưa tồn tại. Lệnh `docker desktop start --timeout 60` đã khởi động Engine thực tế, sau đó `docker info` trả `linux/x86_64`. Ca PowerShell giả lập kiểm tra bản `setup.ps1` mới gọi khởi động đúng một lần rồi kiểm lại Engine trước khi tiếp tục.
+
+**SETUP-WINDOWS-BLANK · PASS mô phỏng.** Ca PowerShell giả lập máy thiếu cả Docker và WSL kiểm đúng thứ tự `wsl --install --no-distribution`, WinGet cài Docker Desktop, khởi động Docker và chờ Engine. Chưa chạy cài đặt WinGet/WSL trên máy Windows trắng thực tế.
+
+**SETUP-C15 · PASS.** Setup trên máy đã cài Docker Desktop kết thúc mã 0. Node Minikube v1.37.0 ở trạng thái Ready, `mysql:8.4` và `quay.io/minio/aistor/minio:latest` đã nạp vào cụm, và `.env` tồn tại. Phạm vi dừng ở chuẩn bị môi trường, chưa chạy `initk8s.ps1` cho c15.
+
+**C12-PUBLISH-FIRST · PASS · 07/12/2026.** GitHub Actions run `47765917749` phát hành commit `bc1660b41d6fd8c65170b5b62080a6a7dc309040`. Xác nhận registry có cả hai tag theo commit và digest frontend trùng `frontend-production`. Test Bash giả lập tag đã tồn tại xác nhận script thoát thành công mà không build, push hoặc đổi pointer.
+
+**C14-HUB-INSTALL · PASS · 07/12/2026.** Chạy `setup.ps1` và `initk8s.ps1` từ thư mục c14 trên profile Minikube mới. Bốn pod Ready, hai PVC Bound và bộ cài kéo đúng bản từ Docker Hub. Port-forward loopback 8084. Smoke qua Nginx đạt frontend, đăng nhập/đổi mật khẩu, tạo và đọc công văn qua MySQL, nhận sự kiện Socket.IO WebSocket ở phiên thứ hai, Swagger/OpenAPI có xác thực và upload/download qua MinIO. Assertion lần đầu dùng sai đường dẫn OpenAPI chứa tiền tố API, đã sửa ca và chạy lại đạt. `update.ps1` chạy đạt khi bản cài đã trùng bản mới nhất.
+
+**C14-ROLLING-NEXT · SKIP · 07/12/2026.** Chưa mô phỏng nâng sang commit khác khi đang có người dùng và chưa nghiệm thu triển khai trên máy Windows trắng hoặc qua HTTPS. Giữ nguyên c14 để người dùng tự thử.
+
 **PROD-MINIKUBE-MANIFEST · PASS · 06/12/2026.** PowerShell Parser, Git Bash `bash -n` và `nginx -t` đạt. Minikube v1.39.0 chạy với Docker driver và Kubernetes v1.37.0, node Ready. Server dry-run đạt cho namespace, ConfigMap, MySQL và AIStor StatefulSet/Service, Job khởi tạo và hai Deployment/Service ứng dụng. Hai PVC đang dùng ở namespace `c12` vẫn Bound. Lượt đầu phát hiện template Job cũ là bất biến, đã đặt tên phiên bản Job mới và kiểm lại đạt.
 
 **PROD-IMAGE-BUILD · PASS · 06/12/2026.** Hai image ứng viên build bằng `docker build --no-cache --platform linux/amd64`. Backend `sha256:8c5d10b24a1fcde7401f4f8192062c3f86705d64110b1c4ecbb68215a05aec80`, frontend `sha256:47f22e2ea864dbdef30a6e3e7adfd922cb1edfa381cd119c2fb2804654739107`. Sau khi nâng `cross-spawn` lên 7.1.1, audit runtime không còn high/critical, còn 6 moderate trong cây ExcelJS. Kiểm tra tạo và đọc XLSX trong image backend đạt.
