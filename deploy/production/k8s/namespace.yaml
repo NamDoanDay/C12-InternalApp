@@ -1,6 +1,0 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: c12
-  labels:
-    app.kubernetes.io/part-of: c12-internalapp

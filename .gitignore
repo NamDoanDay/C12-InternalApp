@@ -2,7 +2,6 @@ node_modules/
 **/node_modules/
 .env
 .env.*
-!.env.example
 secrets/
 **/secrets/
 storage/
@@ -14,3 +13,31 @@ test-results/
 playwright-report/
 k8s/.env.k8s
 backups/
+
+# Local documentation, plans and QA
+/docs/
+/AGENTS.md
+/README.md
+/database/README.md
+/guide.md
+/guide line.md
+/index.html
+*[Pp][Ll][Aa][Nn]*.md
+/tests/
+*.test.js
+*.test.cjs
+*.test.mjs
+*.spec.js
+*.spec.cjs
+*.spec.mjs
+
+# Local deployment kit. Keep only files required by GitHub Actions.
+/k8s/
+/deploy/*
+!/deploy/frontend.Dockerfile
+!/deploy/nginx/
+/deploy/nginx/*
+!/deploy/nginx/nginx.conf
+!/deploy/production/
+/deploy/production/*
+!/deploy/production/publish.bash
