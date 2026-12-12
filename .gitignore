@@ -15,14 +15,24 @@ k8s/.env.k8s
 backups/
 
 # Local documentation, plans and QA
-/docs/
-/AGENTS.md
+/docs/*
 /README.md
 /database/README.md
 /guide.md
 /guide line.md
 /index.html
 *[Pp][Ll][Aa][Nn]*.md
+# !/docs/API_CONTRACT.md
+# !/docs/BACKEND_RULES.md
+# !/docs/CONTEXT.md
+# !/docs/DEPLOYMENT.md
+# !/docs/FRONTEND_RULES.md
+# !/docs/IMPLEMENTATION_PLAN.md
+# !/docs/INDEX.md
+# !/docs/PERMISSIONS.md
+# !/docs/PRD.md
+# !/docs/SPEC.md
+# !/docs/TECH_ARCHITECTURE.md
 /tests/
 *.test.js
 *.test.cjs
