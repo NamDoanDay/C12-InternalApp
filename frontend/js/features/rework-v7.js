@@ -865,31 +865,41 @@ function resourceCustomFieldRowV7(f, i) {
   return `<div class="custom-row"><input data-resource-custom-name-v7="${i}" placeholder="Tên trường" value="${esc(f.name)}"><input data-resource-custom-value-v7="${i}" placeholder="Giá trị" value="${esc(f.value)}"><button type="button" data-resource-custom-del-v7="${i}">×</button></div>`;
 }
 
-function drawResourceFormV7() {
+function drawResourceFormV7(preserveScroll = false) {
+  const previousForm = preserveScroll ? $('#resourceFormV7') : null;
+  const scrollTop = previousForm?.scrollTop || 0;
   const r = resourceDraftV7, registrationDocs = state.documents.filter(d => !d.archived && (d.documentType || d.type) === 'Công văn'), assetDocs = [...state.documents.filter(d => !d.archived && (d.documentType || d.type) === 'Văn bản cấp tài nguyên'), ...(r.pendingAssetDocument && !state.documents.some(d => d.id === r.pendingAssetDocument.id) ? [r.pendingAssetDocument] : [])];
-  const appendixHtml = (r.registeredDocumentIds || []).map(id => {
-    const doc = state.documents.find(item => item.id === id), appendix = r.documentAppendices[id] || { columns: [], rows: [], privateRows: [] };
+  const renderAppendix = id => {
+    const appendix = r.documentAppendices[id] || { columns: [], rows: [], privateRows: [] };
     const columns = resourceDocColumnsV7(id, [...state.resourceRecords, r]), rows = Array.from({ length: Math.max(1, r.sharedHardwareRowCount || 0) }, (_, i) => ({ kind: 'shared', i, data: appendix.rows?.[i] || {} })).concat((appendix.privateRows || []).map((data, i) => ({ kind: 'private', i, data })));
     const rowHtml = rows.map(({ kind, i, data }) => {
       const identity = kind === 'shared' ? 'Chung' : `<div class="resource-private-identity"><input data-appendix-meta-v7="${id}" data-appendix-row-v7="${i}" data-appendix-key-v7="unit" value="${esc(data.unit || r.unit)}" placeholder="Tên đơn vị"><input data-appendix-meta-v7="${id}" data-appendix-row-v7="${i}" data-appendix-key-v7="agency" value="${esc(data.agency || r.agency)}" placeholder="Cơ quan quản lý"><input data-appendix-meta-v7="${id}" data-appendix-row-v7="${i}" data-appendix-key-v7="system" value="${esc(data.system || '')}" placeholder="Hệ thống"></div>`;
       return `<tr><td>${identity}</td>${columns.map(column => `<td><input data-appendix-doc-v7="${id}" data-appendix-kind-v7="${kind}" data-appendix-row-v7="${i}" data-appendix-col-v7="${esc(column)}" aria-label="${esc(column + ' · dòng ' + (i + 1))}" value="${esc(data[column] ?? '')}"></td>`).join('')}</tr>`;
     }).join('');
-    return `<div class="resource-doc-appendix"><h4>${esc(doc?.no || doc?.documentType || 'Văn bản')}</h4><div class="table-scroll"><table class="dynamic-data-table"><thead><tr><th>Phạm vi dòng / Thông tin hệ thống riêng</th>${columns.map(column => `<th>${esc(column)}</th>`).join('')}</tr></thead><tbody>${rowHtml}</tbody></table></div></div>`;
-  }).join('') || (registrationDocs.length
-    ? `<label class="field"><span>Chọn công văn đăng ký để sửa số liệu</span><select id="appendixRegistrationV7"><option value="">Chọn công văn</option>${registrationDocs.map(doc => `<option value="${esc(doc.id)}">${esc(doc.no || doc.summary || 'Công văn chưa có số')}</option>`).join('')}</select></label>`
-    : '<p class="muted">Thêm công văn ở mục Công văn đăng ký để mở bảng nhập số liệu.</p>');
+    return `<div class="resource-doc-appendix" data-survey-document="${esc(id)}">
+      <button class="btn" type="button" data-pick-survey>${icon('upload')} Tải lên tệp</button>
+      <input hidden data-survey-file type="file" accept=".docx,.pdf">
+      <div class="resource-survey-panel resource-survey-preview" data-survey-preview role="status"></div>
+      <div class="table-scroll"><table class="dynamic-data-table"><thead><tr><th>Phạm vi dòng / Thông tin hệ thống riêng</th>${columns.map(column => `<th>${esc(column)}</th>`).join('')}</tr></thead><tbody>${rowHtml}</tbody></table></div></div>`;
+  };
+  const registrationChoices = registrationDocs.map(doc => {
+    const selected = r.registeredDocumentIds.includes(doc.id);
+    return `<div class="resource-registration-choice">
+      <label class="resource-doc-choice"><input type="checkbox" data-resource-doc="registeredDocumentIds" value="${esc(doc.id)}" ${selected ? 'checked' : ''}> Công văn · ${esc(doc.no || 'Chưa có số')}</label>
+      ${selected ? renderAppendix(doc.id) : ''}
+    </div>`;
+  }).join('') || '<p class="muted">Chưa có công văn trong danh mục.</p>';
   drawer(r.id ? 'Chỉnh sửa tài nguyên' : 'Tạo tài nguyên', 'Có thể lưu tài nguyên độc lập hoặc tạo kèm công việc.', `<form id="resourceFormV7" class="resource-v7-form">
-    <section class="surface"><div class="toolbar"><h3>Thông tin hệ thống</h3><button class="btn" type="button" id="pickSurvey">${icon('upload')} Tải lên tệp</button></div>
-      <input hidden id="surveyFile" type="file" accept=".docx">
-      <div class="resource-survey-panel"><div id="surveyPreview" role="status"></div><section class="surface"><div class="toolbar"><h3>Thông tin theo nhóm văn bản</h3></div>${appendixHtml}</section></div><div class="form-grid">${field('Tên đơn vị *', 'unit', r.unit, 'text', true)}${field('Cơ quan quản lý *', 'agency', r.agency, 'text', true)}${field('Hệ thống *', 'system', r.system, 'text', true)}<label class="field"><span>Cấp quản lý</span><select name="level"><option ${r.level === 'Địa phương' ? 'selected' : ''}>Địa phương</option><option ${r.level === 'Bộ ngành' ? 'selected' : ''}>Bộ ngành</option></select></label></div></section>
-    <section class="surface"><div class="toolbar"><h3>Công văn đăng ký</h3><span class="grow"></span><button type="button" class="btn" data-open-word>${icon("plus")} Tạo nhanh</button></div>${registrationDocs.map(d => `<label class="resource-doc-choice"><input type="checkbox" data-resource-doc="registeredDocumentIds" value="${d.id}" ${(r.registeredDocumentIds || []).includes(d.id) ? 'checked' : ''}> Công văn · ${esc(d.no || 'Chưa có số')}</label>`).join('') || '<p class="muted">Chưa có công văn trong danh mục.</p>'}${quickWordPanel('Công văn')}</section>
+    <section class="surface"><div class="toolbar"><h3>Công văn đăng ký</h3><span class="grow"></span><button type="button" class="btn" data-open-word>${icon('plus')} Tạo nhanh công văn</button></div>${registrationChoices}${quickWordPanel('Công văn')}</section>
+    <section class="surface"><div class="toolbar"><h3>Thông tin hệ thống</h3></div><div class="form-grid">${field('Tên đơn vị *', 'unit', r.unit, 'text', true)}${field('Cơ quan quản lý *', 'agency', r.agency, 'text', true)}${field('Hệ thống *', 'system', r.system, 'text', true)}<label class="field"><span>Cấp quản lý</span><select name="level"><option ${r.level === 'Địa phương' ? 'selected' : ''}>Địa phương</option><option ${r.level === 'Bộ ngành' ? 'selected' : ''}>Bộ ngành</option></select></label></div></section>
     <section class="surface"><div class="toolbar"><h3>Văn bản các đơn vị (Bộ ngành/địa phương,...) xin cấp phát tài nguyên</h3><span class="grow"></span><button class="btn" type="button" id="resourceQuickDocumentToggleV7" data-open-word>${icon('plus')} Tạo nhanh</button></div>${assetDocs.map(d => `<label class="resource-doc-choice"><input type="checkbox" data-resource-doc="assetDocumentIds" value="${d.id}" ${(resourceDocumentIdsV7(r)).includes(d.id) ? 'checked' : ''}> ${esc(d.no || 'Chưa có số')} · ${esc(d.summary || 'Văn bản cấp tài nguyên')}</label>`).join('') || '<p class="muted">Chưa có văn bản cấp tài nguyên trong danh mục.</p>'}
       ${quickWordPanel('Văn bản cấp tài nguyên')}</section>
     <section class="surface"><div class="toolbar"><h3>Phụ lục đính kèm (nếu có)</h3><span class="grow"></span><label class="btn">${icon('upload')} Tải tệp lên<input id="resourceFilesV7" type="file" multiple hidden></label></div>${fileLinks(r.attachments || []) || '<p class="muted">Chưa có tệp đính kèm.</p>'}</section>
     <section class="surface"><label class="resource-create-task-toggle"><input type="checkbox" name="createTaskV7" ${r.createTask ? 'checked' : ''}> Tạo kèm công việc</label><p>Khi bật, tài nguyên và task sẽ được lưu cùng lúc.</p><div data-embedded-task>${resourceTaskCardV7(r)}</div></section>
     <section class="surface"><div class="toolbar"><h3>Trường tùy chỉnh</h3><span class="grow"></span><button class="btn" type="button" id="resourceAddFieldV7">+ Thêm trường</button></div>${r.customFields.map(resourceCustomFieldRowV7).join('')}</section>
-    <p class="error" id="resourceErrorV7" role="alert"></p><div class="modal-foot"><button type="button" class="btn" id="resourceCancelV7">Hủy</button><button type="submit" class="btn primary">Lưu tài nguyên</button></div></form>`, true);
+    <p class="error" id="resourceErrorV7" role="alert"></p><div class="modal-foot"><button type="button" class="btn" id="resourceCancelV7">Hủy</button><button type="submit" class="btn primary">Lưu tài nguyên</button></div></form>`, true, !preserveScroll);
   const form = $('#resourceFormV7');
+  if (previousForm) form.scrollTop = scrollTop;
   let stagingDocument = false;
   const capture = () => {
     for (const key of ['unit', 'agency', 'system', 'level']) if (form.elements[key]) r[key] = form.elements[key].value;
@@ -906,12 +916,13 @@ function drawResourceFormV7() {
     $$('[data-resource-custom-value-v7]').forEach(e => r.customFields[+e.dataset.resourceCustomValueV7].value = e.value);
   };
 
-  form.oninput = capture;
-  form.querySelector('#appendixRegistrationV7')?.addEventListener('change', event => {
-    const checkbox = [...form.querySelectorAll('[data-resource-doc="registeredDocumentIds"]')]
-      .find(input => input.value === event.target.value);
-    if (checkbox && !checkbox.checked) checkbox.click();
-  });
+  const refreshSurveyMetadata = () => form.querySelectorAll('[data-survey-document]')
+    .forEach(panel => panel.refreshSurveyMetadata?.());
+  form.oninput = event => {
+    capture();
+    if (['unit', 'agency', 'system'].includes(event.target.name)) refreshSurveyMetadata();
+  };
+  form.addEventListener('survey:metadata', refreshSurveyMetadata);
   form.onchange = e => {
     capture();
     if (!e.target.matches('[data-resource-doc], [name="createTaskV7"]')) return;
@@ -920,13 +931,25 @@ function drawResourceFormV7() {
       form.querySelector('[data-embedded-task]').innerHTML = resourceTaskCardV7(r);
       return;
     }
-    if (!resourceSaveInFlightV7 && !stagingDocument) drawResourceFormV7();
+    if (e.target.dataset.resourceDoc === 'registeredDocumentIds' && !e.target.checked) {
+      const survey = wordDrafts.get(r)?.surveys.get(e.target.value);
+      if (survey?.reading) {
+        survey.request = null;
+        survey.readController?.abort();
+        survey.reading = false;
+      }
+    }
+    if (!resourceSaveInFlightV7 && !stagingDocument) drawResourceFormV7(true);
   };
   form.onsubmit = async e => {
     e.preventDefault();
     if (resourceSaveInFlightV7 || stagingDocument) return;
-    if (wordDrafts.get(r)?.reading) {
-      form.querySelector('#resourceErrorV7').textContent = 'Frontend · DOCX_PENDING: Đang đọc phiếu. Vui lòng đợi trước khi lưu.';
+    const surveys = wordDrafts.get(r)?.surveys;
+    if (r.registeredDocumentIds.some(id => {
+      const entry = surveys?.get(id);
+      return entry?.reading || entry?.pending;
+    })) {
+      form.querySelector('#resourceErrorV7').textContent = 'Frontend · DOCX_PENDING: Hoàn tất đọc và xác nhận phiếu trước khi lưu.';
       return;
     }
     capture();
@@ -953,7 +976,7 @@ function drawResourceFormV7() {
     }
   };
   $('#resourceCancelV7').onclick = closeOverlay;
-  $('#resourceFilesV7')?.addEventListener('change', async e => { try { r.attachments.push(...await storeFiles(e.target.files)); drawResourceFormV7() } catch (err) { $('#resourceErrorV7').textContent = err.message } });
+  $('#resourceFilesV7')?.addEventListener('change', async e => { try { r.attachments.push(...await storeFiles(e.target.files)); drawResourceFormV7(true) } catch (err) { $('#resourceErrorV7').textContent = err.message } });
   const addCustom = $('#resourceAddFieldV7');
   const customSection = addCustom.closest('.surface');
   addCustom.onclick = () => {
@@ -967,12 +990,15 @@ function drawResourceFormV7() {
     if (!button) return;
     capture();
     r.customFields.splice(+button.dataset.resourceCustomDelV7, 1);
-    drawResourceFormV7();
+    drawResourceFormV7(true);
   });
-  const ui = wordDrafts.get(r) || { panels: new Map() };
+  const ui = wordDrafts.get(r) || { panels: new Map(), surveys: new Map() };
   wordDrafts.set(r, ui);
-  $('#pickSurvey').onclick = () => $('#surveyFile').click();
-  bindSurvey(form, r, ui, capture);
+  for (const panel of form.querySelectorAll('[data-survey-document]')) {
+    const id = panel.dataset.surveyDocument;
+    if (!ui.surveys.has(id)) ui.surveys.set(id, {});
+    bindSurvey(form, r, ui.surveys.get(id), capture, panel, id);
+  }
   for (const placeholder of form.querySelectorAll('[data-quick]')) {
     const type = placeholder.dataset.quick;
     const panel = ui.panels.get(type) || placeholder;
@@ -993,7 +1019,7 @@ function drawResourceFormV7() {
         if (!form.isConnected) return;
         ui.panels.delete(type);
         controls.forEach(el => el.disabled = false);
-        drawResourceFormV7();
+        drawResourceFormV7(true);
         toast(type === 'Công văn' ? 'Đã lưu và chọn công văn.' : 'Đã thêm văn bản vào bản nháp.');
       } catch (err) {
         if (form.isConnected) toast(C12FormErrorMessage(err, 'Không thể chuẩn bị văn bản.'));

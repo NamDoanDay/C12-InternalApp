@@ -83,26 +83,38 @@ function surveyFields({ lines, tables }) {
     }
     return '';
   };
-  const agencyLabel = isSecondTemplate ? 'Bộ phận phụ trách' : 'Bộ/ngành chủ quản';
+  const governingBody = ['Bộ/ngành chủ quản', /^Bộ\s*\/\s*ngành chủ quản\s*:/i, header];
+  const responsibleTeam = ['Bộ phận phụ trách', /^Bộ phận phụ trách\s*:/i, [...header, ...systemSection]];
+  const [primary, fallback] = isSecondTemplate ? [responsibleTeam, governingBody] : [governingBody, responsibleTeam];
+  const primaryAgency = field(primary[2], primary[1]);
+  const agency = primaryAgency || field(fallback[2], fallback[1]);
+  const agencyLabel = !primaryAgency && agency ? fallback[0] : primary[0];
   const info = {
     unit: field(header, /^Tên đơn vị\s*:/i),
-    agency: isSecondTemplate
-      ? field(header, /^Bộ phận phụ trách\s*:/i)
-      : field(header, /^Bộ\s*\/\s*ngành chủ quản\s*:/i),
+    agency,
     system: field(systemSection, /^(?:\d+[.)]\s*)?Tên hệ thống\s*:/i)
   };
-  const totals = [], warnings = [];
+  const warnings = [];
   if (!info.unit) warnings.push('Thiếu Tên đơn vị.');
-  if (!info.agency) warnings.push('Thiếu ' + agencyLabel + '. Nhập Cơ quan quản lý thủ công.');
+  if (!info.agency) warnings.push('Thiếu ' + primary[0] + '. Nhập Cơ quan quản lý thủ công.');
+  else if (!primaryAgency) warnings.push('Thiếu ' + primary[0] + '. Dùng ' + fallback[0] + '.');
   if (!info.system) warnings.push('Thiếu Tên hệ thống.');
 
+  const labelColumn = table[0].findIndex(cell => /^Nội dung cần khảo sát$/i.test(cell));
+  const labelIndex = labelColumn >= 0 ? labelColumn : 1;
+  const rows = table.slice(1).map((row, index) => ({
+    name: row[labelIndex]?.trim() || '',
+    cells: cols.map(column => row[column]?.trim() || ''),
+    source: { row: index + 2 }
+  }));
+  return buildSurvey({ template, agencyLabel, info, source: { format: 'docx', table: tables.indexOf(table) + 1 } }, rows, warnings);
+}
+
+function buildSurvey(metadata, resourceRows, warnings) {
   const groups = [];
   for (const [pattern, label, column] of surveyMetrics) {
-    const labelIndex = table[0].findIndex(cell => /^Nội dung cần khảo sát$/i.test(cell));
-    const rows = table.slice(1).map(row => ({
-      name: row[labelIndex >= 0 ? labelIndex : 1]?.trim() || '',
-      cells: cols.map(index => row[index]?.trim() || '')
-    })).filter(row => pattern.test(row.name));
+    if (metadata.metricLabels && !metadata.metricLabels.includes(label)) continue;
+    const rows = resourceRows.filter(row => pattern.test(row.metricName || row.name));
     if (!rows.length) { warnings.push('Thiếu dòng ' + label + '.'); continue; }
     const categorized = label === 'vCPU' || label === 'RAM (GB)';
     const isDetail = row => categorized && /APP\s*\/\s*WEB\s*\/\s*MGMT|\bDB\b/i.test(row.name);
@@ -112,10 +124,30 @@ function surveyFields({ lines, tables }) {
     const selected = details.length && (complete || !summary.length) ? details : summary;
     groups.push({ label, column, rows, selected, details, summary, complete });
   }
-  const survey = { template, agencyLabel, info, groups, initialWarnings: warnings,
+  const survey = { ...metadata, groups, initialWarnings: warnings,
     detailRows: groups.flatMap(group => group.rows.map(row => ({ row, group, used: group.selected.includes(row) }))) };
   recalculateSurvey(survey);
   return survey;
+}
+
+function parseSurveyQuantity(cell, targetUnit, numberStyle = 'decimal') {
+  const text = cell.trim();
+  if (!text || /^[.…_]+$/.test(text)) return { blank: true };
+  if (/^không$/i.test(text)) return { value: 0 };
+  const match = text.match(/^([\d.,]+)\s*(GB|TB)?$/i);
+  if (!match || (match[2] && !targetUnit)) return null;
+  const unit = match[2]?.toUpperCase() || targetUnit;
+  const raw = match[1];
+  let normalized = raw.replace(',', '.');
+  if (/^\d{1,3}(?:\.\d{3})+,\d{1,6}$/.test(raw)) normalized = raw.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(?:,\d{3})+\.\d{1,6}$/.test(raw)) normalized = raw.replace(/,/g, '');
+  else if (numberStyle === 'grouped-dot' && /^\d{1,3}(?:\.\d{3})+$/.test(raw)) normalized = raw.replace(/\./g, '');
+  else if (numberStyle === 'grouped-comma' && /^\d{1,3}(?:,\d{3})+$/.test(raw)) normalized = raw.replace(/,/g, '');
+  else if (numberStyle === 'ambiguous' && /^\d{1,3}[.,]\d{3}$/.test(raw)) return null;
+  if (!/^\d+(?:\.\d{1,6})?$/.test(normalized)) return null;
+  const quantity = Number(normalized);
+  const value = unit === targetUnit ? quantity : unit === 'TB' ? quantity * 1000 : quantity / 1000;
+  return Number.isFinite(value) ? { value, unit } : null;
 }
 
 function recalculateSurvey(survey) {
@@ -125,19 +157,19 @@ function recalculateSurvey(survey) {
     const targetUnit = label === 'vCPU' ? '' : label === 'RAM (GB)' ? 'GB' : 'TB';
     for (const row of rows) {
       for (const [index, cell] of row.cells.entries()) {
-        if (!cell || /^[.…_]+$/.test(cell)) continue;
+        const quantity = parseSurveyQuantity(cell, targetUnit, row.numberStyle);
+        if (quantity?.blank) continue;
         hasValue = true;
-        if (/^không$/i.test(cell)) continue;
-        const match = cell.match(/^(\d+(?:[.,]\d{1,6})?)\s*(GB|TB)?$/i);
-        if (!match || (match[2] && !targetUnit)) {
-          warnings.push(`${row.name} · ${['DMZ', 'DB', 'App'][index]} · “${cell}” cần kiểm tra.`);
+        const location = `${row.name} · ${(survey.regions || ['DMZ', 'DB', 'App'])[index]}`;
+        if (!quantity) {
+          warnings.push(`${location} · “${cell}” cần kiểm tra.`);
           invalid = true;
           continue;
         }
-        const unit = match[2]?.toUpperCase() || targetUnit;
-        const value = Number(match[1].replace(',', '.'));
-        if (unit !== targetUnit) warnings.push(`${row.name} · ${['DMZ', 'DB', 'App'][index]} · Đã quy đổi ${unit} sang ${targetUnit}.`);
-        sum += unit === targetUnit ? value : unit === 'TB' ? value * 1000 : value / 1000;
+        if (quantity.unit && quantity.unit !== targetUnit) {
+          warnings.push(`${location} · Đã quy đổi ${quantity.unit} sang ${targetUnit}.`);
+        }
+        sum += quantity.value;
       }
     }
     if (sum > Number.MAX_SAFE_INTEGER) {
@@ -221,11 +253,11 @@ function quickWordPanel(type) {
 
 // Transient state survives drawer redraws without entering the resource/task payload.
 const wordDrafts = new WeakMap();
-function bindSurvey(form, draft, ui, capture) {
-  const picker = form.querySelector('#surveyFile');
-  const preview = form.querySelector('#surveyPreview');
+function bindSurvey(form, draft, ui, capture, panel, documentId) {
+  const picker = panel.querySelector('[data-survey-file]');
+  const preview = panel.querySelector('[data-survey-preview]');
+  panel.querySelector('[data-pick-survey]').onclick = () => picker.click();
   function clearImportedValues() {
-    for (const key of ui.importedInfo || []) form.elements[key].value = '';
     for (const { documentId, column } of ui.importedCells || []) {
       const row = draft.documentAppendices?.[documentId]?.rows?.[0];
       if (row) row[column] = '';
@@ -233,68 +265,112 @@ function bindSurvey(form, draft, ui, capture) {
         if (input.dataset.appendixDocV7 === documentId && input.dataset.appendixColV7 === column) input.value = '';
       }
     }
-    ui.importedInfo = [];
     ui.importedCells = [];
     capture();
   }
-  function apply(editedGroup, syncTotal = true) {
-    if (!ui.survey) return;
-    const { totals, warnings, info, template, agencyLabel, detailRows } = ui.survey;
-    const ids = draft.registeredDocumentIds;
-    if (ids.length === 1 && !ui.target) ui.target = ids[0];
-    const target = ids.includes(ui.target) ? ui.target : '';
+  const metadataLabels = [['unit', 'Tên đơn vị'], ['agency', 'Cơ quan quản lý'], ['system', 'Hệ thống']];
+  const sharedCells = () => [...panel.querySelectorAll('[data-appendix-kind-v7="shared"][data-appendix-row-v7="0"]')];
+
+  function updateReview() {
+    const { totals, warnings, info } = ui.survey;
     const notes = [...warnings];
     if (!totals.length && !Object.values(info).some(Boolean)) notes.push('Phiếu chưa có dữ liệu.');
-    if (detailRows.length && !target) notes.push('Chọn một công văn đăng ký để nhận số liệu.');
-    const cells = [...form.querySelectorAll('[data-appendix-kind-v7="shared"][data-appendix-row-v7="0"]')]
-      .filter(input => input.dataset.appendixDocV7 === target);
-    const updates = !syncTotal ? [] : editedGroup
-      ? [totals.find(total => total.label === editedGroup.label) || { ...editedGroup, value: '' }]
-      : totals;
-    for (const { label, column, value } of updates) {
-      const cell = cells.find(input => column.test(input.dataset.appendixColV7));
-      if (!cell && target) notes.push(label + ' cần phân bổ thủ công.');
-      if (cell && (!ui.applied || editedGroup)) {
-        cell.value = value;
-        const columnName = cell.dataset.appendixColV7;
-        if (!ui.importedCells.some(entry => entry.documentId === target && entry.column === columnName)) {
-          ui.importedCells.push({ documentId: target, column: columnName });
-        }
+    for (const [key, label] of metadataLabels) {
+      const existing = form.elements[key].value.trim().normalize('NFC');
+      const imported = info[key]?.trim().normalize('NFC');
+      if (existing && imported && existing !== imported) {
+        notes.push(`${label} khác với phiếu. Giữ “${existing}”, phiếu ghi “${imported}”.`);
       }
     }
-    if (target) ui.applied = true;
-    capture();
-    const totalMarkup = totals.map(t => `<span>${esc(t.label)} · <b>${esc(t.value)}</b></span>`).join('');
-    if (editedGroup) {
-      preview.querySelector('.survey-values').innerHTML = totalMarkup;
-      preview.querySelector('[data-survey-notes]').textContent = notes.join(' ');
-      return;
+    const cells = sharedCells();
+    for (const { label, column } of totals) {
+      if (!cells.some(input => column.test(input.dataset.appendixColV7))) notes.push(label + ' cần phân bổ thủ công.');
     }
-    preview.innerHTML = `<strong>${esc(ui.filename)}</strong>
-      <div>${esc(template)} · Nguồn Cơ quan quản lý: ${esc(agencyLabel)}</div>
-      <div class="survey-values">${totalMarkup}</div>
+    preview.querySelector('.survey-values').innerHTML = totals.map(t =>
+      `<span>${esc(t.label)} · <b>${esc(t.value)}</b></span>`).join('');
+    preview.querySelector('[data-survey-notes-text]').textContent = notes.join(' ');
+    preview.querySelector('[data-survey-confirmed]').hidden = ui.pending;
+  }
+
+  function confirmSurvey() {
+    if (!draft.registeredDocumentIds.includes(documentId) || !ui.candidateFile) return;
+    clearImportedValues();
+    const cells = sharedCells();
+    for (const { column, value } of ui.survey.totals) {
+      const cell = cells.find(input => column.test(input.dataset.appendixColV7));
+      if (!cell) continue;
+      cell.value = value;
+      ui.importedCells.push({ documentId, column: cell.dataset.appendixColV7 });
+    }
+    for (const [key] of metadataLabels) {
+      const input = form.elements[key];
+      if (!input.value.trim() && ui.survey.info[key]?.trim()) input.value = ui.survey.info[key].trim();
+    }
+    if (ui.surveyFile !== ui.candidateFile) ui.surveyAttachment = null;
+    ui.surveyFile = ui.candidateFile;
+    ui.pending = false;
+    capture();
+    form.dispatchEvent(new Event('survey:metadata'));
+  }
+
+  function apply() {
+    if (!ui.survey) return;
+    const { info, detailRows, extraRows, regions = ['DMZ', 'DB', 'App'] } = ui.survey;
+    preview.innerHTML = `<div class="survey-file-line"><span>Tên file: </span><strong>${esc(ui.filename)}</strong></div>${appendixPicker()}
+      <div class="survey-values"></div>
       ${detailRows.length ? `<div class="table-scroll survey-detail-scroll" tabindex="0" aria-label="Chi tiết tài nguyên theo vùng">
         <table class="dynamic-data-table survey-detail-table">
-          <thead><tr><th>Tên dòng trong phiếu</th><th>DMZ</th><th>DB</th><th>App</th><th>Tính vào tổng</th></tr></thead>
+          <thead><tr><th>Tên dòng trong phiếu</th>${regions.map(region => `<th>${esc(region)}</th>`).join('')}<th>Trang</th><th>Tính vào tổng</th></tr></thead>
           <tbody>${detailRows.map(({ row, used }, rowIndex) => `<tr><th scope="row">${esc(row.name)}</th>
-            ${row.cells.map((cell, index) => `<td><input type="text" data-survey-row="${rowIndex}" data-survey-cell="${index}" aria-label="${esc(row.name + ' · ' + ['DMZ', 'DB', 'App'][index])}" value="${esc(cell)}"></td>`).join('')}<td>${used ? 'Có' : 'Không'}</td></tr>`).join('')}</tbody>
+            ${row.cells.map((cell, index) => `<td><div class="survey-cell-editor"><input type="text" data-survey-row="${rowIndex}" data-survey-cell="${index}" aria-label="${esc(row.name + ' · ' + regions[index])}" value="${esc(cell)}">${row.uncertain?.[index] ? '<span class="survey-review-badge">Cần đối chiếu</span>' : ''}</div></td>`).join('')}<td>${row.source?.page || '—'}</td><td>${used ? 'Có' : 'Không'}</td></tr>`).join('')}</tbody>
         </table>
       </div>` : ''}
-      ${detailRows.length && ids.length && !target ? `<label class="field">Công văn nhận số liệu<select><option value="">Chọn công văn</option>${ids.map(id => {
-        const doc = state.documents.find(d => d.id === id);
-        return `<option value="${esc(id)}">${esc(doc?.no || doc?.summary || id)}</option>`;
-      }).join('')}</select></label>` : ''}
-      <div class="small" data-survey-notes>${esc(notes.join(' '))}</div>`;
+      <div class="form-grid survey-review-fields">${metadataLabels.map(([key, label]) =>
+          `<label class="field"><span>${label}</span><input data-ocr-info="${key}" value="${esc(info[key])}"></label>`).join('')}</div>
+        <button type="button" class="btn primary" data-confirm-survey data-confirm-ocr>Xác nhận và điền</button>
+      <span data-survey-confirmed role="status" hidden>Đã điền vào công văn này.</span>
+      ${extraRows?.length ? `<ul>${extraRows.map(row => `<li>${esc(row.name)} · ${esc(row.value)} · Trang ${row.page} · Phân bổ thủ công</li>`).join('')}</ul>` : ''}
+      <div class="small survey-notes" data-survey-notes><span class="survey-notes-icon" aria-hidden="true">${icon('alertTriangle')}</span><span data-survey-notes-text></span></div>`;
     preview.querySelector('.survey-detail-table')?.addEventListener('input', event => {
       const input = event.target.closest('[data-survey-row]');
       if (!input) return;
-      const { row, group, used } = detailRows[Number(input.dataset.surveyRow)];
+      const { row } = detailRows[Number(input.dataset.surveyRow)];
       row.cells[Number(input.dataset.surveyCell)] = input.value.trim();
       recalculateSurvey(ui.survey);
-      apply(group, used);
+      ui.pending = true;
+      updateReview();
     });
-    preview.querySelector('select')?.addEventListener('change', e => {
-      if (e.target.value) { ui.target = e.target.value; apply(); }
+    preview.querySelector('[data-confirm-survey]').onclick = confirmSurvey;
+    preview.querySelectorAll('[data-ocr-info]').forEach(input => input.addEventListener('input', () => {
+      info[input.dataset.ocrInfo] = input.value;
+      ui.pending = true;
+      updateReview();
+    }));
+    bindAppendixPicker();
+    updateReview();
+  }
+  panel.refreshSurveyMetadata = () => { if (ui.survey && preview.querySelector('[data-survey-notes-text]')) updateReview(); };
+  function appendixPicker() {
+    if (!ui.pdfSections?.length) return '';
+    return `<label class="field survey-appendix-picker"><span>Phụ lục PDF</span><select data-survey-appendix><option value="">Chọn phụ lục để điền</option>${ui.pdfSections.map((section, index) =>
+      `<option value="${index}" ${ui.pdfIndex === index ? 'selected' : ''}>${esc(section.template + ' · ' + (section.info.system || 'Chưa có tên hệ thống') + ' · Trang ' + section.source.pages.join('–'))}</option>`).join('')}</select></label>`;
+  }
+  function renderAppendixChoice() {
+    preview.innerHTML = `<div class="survey-file-line"><span>Tên file: </span><strong>${esc(ui.filename)}</strong></div>${appendixPicker()}`;
+    bindAppendixPicker();
+  }
+  function bindAppendixPicker() {
+    preview.querySelector('[data-survey-appendix]')?.addEventListener('change', event => {
+      const index = event.target.value;
+      if (index === '') {
+        ui.pdfIndex = null;
+        ui.survey = null;
+        ui.pending = true;
+        renderAppendixChoice();
+        return;
+      }
+      ui.pdfIndex = Number(index);
+      ui.finishSurvey(ui.pdfFile, ui.pdfSections[ui.pdfIndex]);
     });
   }
   // Rebind completion to the live form when a document selection redraws the drawer.
@@ -302,42 +378,76 @@ function bindSurvey(form, draft, ui, capture) {
     if (!form.isConnected) return;
     ui.reading = false;
     if (error) {
-      ui.readError = 'Frontend · DOCX_READ: ' + error.message;
+      ui.readError = 'Frontend · ' + (/\.pdf$/i.test(file.name) ? 'PDF_READ' : 'DOCX_READ') + ': ' + error.message;
       preview.textContent = ui.readError;
       return;
     }
 
-    ui.applied = false;
+    ui.pending = true;
     ui.survey = survey;
-    ui.surveyFile = file;
+    ui.candidateFile = file;
     ui.filename = file.name;
-    for (const [key, value] of Object.entries(survey.info)) {
-      form.elements[key].value = value || '';
-      if (value) ui.importedInfo.push(key);
-    }
     apply();
   };
   picker.onchange = async () => {
     const file = picker.files[0];
     if (!file) return;
+    picker.value = '';
+    ui.readController?.abort();
+    const controller = new AbortController();
+    ui.readController = controller;
     const request = Symbol('survey');
     ui.request = request;
     ui.reading = true;
     ui.readError = '';
+    ui.pdfSections = null;
+    ui.pdfIndex = null;
+    ui.pdfFile = null;
     ui.survey = null;
-    ui.surveyFile = null;
-    ui.surveyAttachment = null;
-    if (!draft.registeredDocumentIds.includes(ui.target)) ui.target = '';
-    clearImportedValues();
-    preview.textContent = 'Đang đọc phiếu…';
+    ui.candidateFile = null;
+    ui.pending = false;
+    ui.progress = 'Đang đọc phiếu…';
+    ui.refreshSurveyPreview();
     let survey, error;
-    try { survey = surveyFields(await wordBlocks(file)); }
+    try { survey = /\.pdf$/i.test(file.name) ? await readPdfSurveys(file, {
+      signal: controller.signal,
+      onProgress: (page, total) => {
+        if (ui.request !== request) return;
+        ui.progress = `Đang OCR tiếng Việt · Trang ${page}/${total}`;
+        ui.refreshSurveyPreview();
+      }
+    }) : surveyFields(await wordBlocks(file)); }
     catch (failure) { error = failure; }
-    if (ui.request === request) ui.finishSurvey(file, survey, error);
+    if (ui.request !== request) return;
+    if (Array.isArray(survey)) {
+      ui.pdfSections = survey;
+      ui.pdfFile = file;
+      ui.pending = true;
+      ui.filename = file.name;
+      ui.reading = false;
+      if (survey.length === 1 && survey[0].needsReview) {
+        ui.pdfIndex = 0;
+        ui.finishSurvey(file, survey[0]);
+      } else ui.refreshSurveyPreview();
+    } else ui.finishSurvey(file, survey, error);
   };
-  if (ui.reading) preview.textContent = 'Đang đọc phiếu…';
-  else if (ui.readError) preview.textContent = ui.readError;
-  else apply();
+  ui.refreshSurveyPreview = () => {
+    if (!form.isConnected) return;
+    if (ui.reading) {
+      preview.innerHTML = `<span>${esc(ui.progress)}</span> <button type="button" class="btn" data-cancel-survey>Hủy đọc</button>`;
+      preview.querySelector('[data-cancel-survey]').onclick = () => {
+        ui.request = null;
+        ui.readController.abort();
+        ui.reading = false;
+        ui.readError = 'Đã hủy đọc phiếu.';
+        ui.refreshSurveyPreview();
+      };
+    }
+    else if (ui.readError) preview.textContent = ui.readError;
+    else if (ui.pdfSections && !ui.survey) renderAppendixChoice();
+    else apply();
+  };
+  ui.refreshSurveyPreview();
 }
 
 async function stageWord(panel, draft, type) {
@@ -373,17 +483,18 @@ async function stageWord(panel, draft, type) {
 
 async function resourceAttachmentsWithSurvey(draft, form) {
   const attachments = [...(draft.attachments || [])];
-  const ui = wordDrafts.get(draft);
-  if (!ui?.surveyFile) return attachments;
-
-  if (!ui.surveyAttachment) {
-    const [uploaded] = await storeFiles([ui.surveyFile]);
-    if (!form.isConnected || !uploaded?.id) return null;
-    ui.surveyAttachment = uploaded;
-  }
-
-  if (!attachments.some(file => file.id === ui.surveyAttachment.id)) {
-    attachments.push(ui.surveyAttachment);
+  const surveys = wordDrafts.get(draft)?.surveys;
+  for (const id of draft.registeredDocumentIds || []) {
+    const survey = surveys?.get(id);
+    if (!survey?.surveyFile) continue;
+    if (!survey.surveyAttachment) {
+      const [uploaded] = await storeFiles([survey.surveyFile]);
+      if (!form.isConnected || !uploaded?.id) return null;
+      survey.surveyAttachment = uploaded;
+    }
+    if (!attachments.some(file => file.id === survey.surveyAttachment.id)) {
+      attachments.push(survey.surveyAttachment);
+    }
   }
   return attachments;
 }

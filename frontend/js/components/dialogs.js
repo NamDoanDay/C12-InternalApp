@@ -197,7 +197,7 @@ function modal(title, body, onSave, wide = false, saveText = 'Lưu thay đổi')
   setTimeout(() => $('#overlay input,#overlay select,#overlay textarea,#overlay button')?.focus(), 20);
 }
 
-function drawer(title, subtitle, body, large = false) {
+function drawer(title, subtitle, body, large = false, focusOnOpen = true) {
   returnFocus = document.activeElement;
   $('#overlay').innerHTML = `<div class="scrim" id="drawerScrim">
     <section class="drawer ${large ? 'wide-drawer' : 'small-drawer'}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
@@ -217,6 +217,9 @@ function drawer(title, subtitle, body, large = false) {
 
   let scrim = $('#drawerScrim');
   if (scrim) scrim.onclick = e => { if (e.target === scrim) closeOverlay() };
-  setTimeout(() => $('#overlay button')?.focus(), 20);
+  if (focusOnOpen) {
+    const firstButton = scrim?.querySelector('button');
+    setTimeout(() => { if (firstButton?.isConnected) firstButton.focus({ preventScroll: true }); }, 20);
+  }
 }
 
