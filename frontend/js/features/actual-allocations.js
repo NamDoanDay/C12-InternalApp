@@ -58,7 +58,7 @@ function actualAllocationWorkspace() {
   const listing = (items, field, key, selected, label, empty) => items.length
     ? items.map(item => `<button type="button" class="btn allocation-choice ${key(item) === selected ? 'active' : ''}" aria-pressed="${key(item) === selected}" data-allocation-${field}="${esc(key(item))}">${esc(label(item))}</button>`).join('')
     : `<p class="muted">${empty}</p>`;
-  return head('Quản lý tài nguyên cấp phát thực tế') + `
+  return `
     <div class="allocation-layout">
       <section class="surface allocation-panel allocation-selector">
         <h2>Đơn vị</h2>

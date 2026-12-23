@@ -375,8 +375,8 @@ resourcesWorkspace = function () {
     return col;
   };
 
-  return head('Quản lý tài nguyên cấp phát theo công văn', '', btn('Tạo tài nguyên', 'new-resource', 'plus', 'primary')) +
-      `<div class="surface resource-v7-filters source-demo-toolbar">
+  return `<div class="surface resource-v7-filters source-demo-toolbar">
+        <div class="resource-filter-caption">Lọc</div>
         <label class="task-search">${icon('search')}<input id="resourceSearchV7" value="${esc(resourceSearchV7)}" placeholder="Tìm tên đơn vị, cơ quan quản lý, hệ thống..."></label>
         <label class="field resource-document-filter"><span>Văn bản</span><select id="resourceDocumentFilterV7"><option value="">Tất cả</option>${filterDocs.map(d => `<option value="${d.id}" ${resourceFilters.documents?.includes(d.id) ? 'selected' : ''}>${esc(d.documentType || d.type)} ${esc(d.no || '')} · ${esc(d.summary || '')}</option>`).join('')}</select></label>
         <label class="field resource-self-filter"><span>Phạm vi</span><select id="resourceSelfV7"><option value="all" ${resourceFilters.self ? '' : 'selected'}>Tất cả</option><option value="mine" ${resourceFilters.self ? 'selected' : ''}>Được giao cho tôi</option></select></label>
@@ -384,7 +384,7 @@ resourcesWorkspace = function () {
       </div>
       ` + sourceResourcePanel() +
     `<section class="surface resource-v7-panel" id="resourcePanel">
-      <div class="toolbar"><strong>Tài nguyên cấp phát theo công văn</strong><span class="badge-count">${records.length} hệ thống</span><span class="grow"></span><button class="btn" id="exportResourceExcelV7" ${records.length ? '' : 'disabled'}>${icon('download')} Xuất Excel</button>${ib('expand', 'fullscreen', 'Phóng to hoặc thu nhỏ bảng')}</div>
+      <div class="toolbar"><strong>Tài nguyên cấp phát theo công văn</strong><span class="badge-count">${records.length} hệ thống</span><span class="grow"></span><button class="btn" id="exportResourceExcelV7" ${records.length ? '' : 'disabled'}>${icon('download')} Xuất Excel</button>${ib('expand', 'fullscreen', 'Phóng to hoặc thu nhỏ bảng')}${btn('Tạo tài nguyên', 'new-resource', 'plus', 'primary')}</div>
       <div class="table-scroll"><table class="data-table resource-v7-table">${renderResourceHeader(appendixGroups, [
         ['Thao tác', 'col-action'], ['STT', 'col-stt'], ['Tên đơn vị', 'col-unit'], ['Cơ quan quản lý', 'col-agency'],
         ['Hệ thống', 'col-system'], ['Công văn đăng ký', 'col-docs'], ['Văn bản cấp tài nguyên', 'col-asset-docs'], ['Công việc (Task)', 'col-task-links']
@@ -446,11 +446,13 @@ catalogsWorkspace = function () {
   const counts = Object.fromEntries(catalogTypesV7.map(type => [type, state.documents.filter(d => !d.archived && (d.documentType || d.type) === type).length]));
   return head('Danh mục văn bản', '', btn('Thêm văn bản', 'new-catalog-v7', 'plus', 'primary')) +
     `<section class="surface catalog-v7-panel">
-      <div class="accent-tabs catalog-v7-tabs" role="group" aria-label="Loại văn bản">${[
-        ['all', 'Tất cả', state.documents.filter(d => !d.archived).length, 'folder'],
-        ...catalogTypesV7.map(type => [type, type, counts[type], ({ Luật: 'book', 'Báo cáo': 'chart', 'Văn bản cấp tài nguyên': 'tree' })[type] || 'file'])
-      ].map(([type, label, count, glyph]) => `<button type="button" class="accent-tab" aria-pressed="${catalogTypeFilter === type}" data-catalog-type-v7="${esc(type)}">${icon(glyph)}<span>${esc(label)} (${count})</span></button>`).join('')}</div>
-      <label class="task-search catalog-v7-search">${icon('search')}<input id="catalogSearchV7" value="${esc(catalogSearchV7)}" placeholder="Tìm loại, số, ngày phát hành hoặc trích yếu..."></label>
+      <div class="catalog-v7-controls">
+        <label class="task-search catalog-v7-search">${icon('search')}<input id="catalogSearchV7" value="${esc(catalogSearchV7)}" placeholder="Tìm loại, số, ngày phát hành hoặc trích yếu..."></label>
+        <label class="field catalog-v7-type-filter"><span>Loại văn bản</span><select id="catalogTypeV7">${[
+          ['all', 'Tất cả', state.documents.filter(d => !d.archived).length],
+          ...catalogTypesV7.map(type => [type, type, counts[type]])
+        ].map(([type, label, count]) => `<option value="${esc(type)}" ${catalogTypeFilter === type ? 'selected' : ''}>${esc(label)} (${count})</option>`).join('')}</select></label>
+      </div>
       <div id="catalogTableV7">${catalogTableV7()}</div>
     </section>`;
 };
@@ -879,13 +881,12 @@ function drawResourceFormV7() {
   drawer(r.id ? 'Chỉnh sửa tài nguyên' : 'Tạo tài nguyên', 'Có thể lưu tài nguyên độc lập hoặc tạo kèm công việc.', `<form id="resourceFormV7" class="resource-v7-form">
     <section class="surface"><div class="toolbar"><h3>Thông tin hệ thống</h3><button class="btn" type="button" id="pickSurvey">${icon('upload')} Tải lên tệp</button></div>
       <input hidden id="surveyFile" type="file" accept=".docx">
-      <p class="small muted">Phiếu 01 · RAM (GB), lưu trữ (TB). Chỉ điền ô trống. Tệp đã đọc sẽ được đính kèm khi lưu tài nguyên.</p>
-      <div class="resource-survey-panel"><div id="surveyPreview" role="status"></div><section class="surface"><div class="toolbar"><h3>Thông tin theo nhóm văn bản</h3><span class="small muted">Cột con chỉ hiển thị trong nhóm số văn bản tương ứng</span></div><p class="small muted">Dùng các nút Thêm cột / Thêm hàng tại bảng Dữ liệu tài nguyên để mở rộng cấu trúc dùng chung.</p>${appendixHtml}</section></div><div class="form-grid">${field('Tên đơn vị *', 'unit', r.unit, 'text', true)}${field('Cơ quan quản lý *', 'agency', r.agency, 'text', true)}${field('Hệ thống *', 'system', r.system, 'text', true)}<label class="field"><span>Cấp quản lý</span><select name="level"><option ${r.level === 'Địa phương' ? 'selected' : ''}>Địa phương</option><option ${r.level === 'Bộ ngành' ? 'selected' : ''}>Bộ ngành</option></select></label></div></section>
+      <div class="resource-survey-panel"><div id="surveyPreview" role="status"></div><section class="surface"><div class="toolbar"><h3>Thông tin theo nhóm văn bản</h3></div>${appendixHtml}</section></div><div class="form-grid">${field('Tên đơn vị *', 'unit', r.unit, 'text', true)}${field('Cơ quan quản lý *', 'agency', r.agency, 'text', true)}${field('Hệ thống *', 'system', r.system, 'text', true)}<label class="field"><span>Cấp quản lý</span><select name="level"><option ${r.level === 'Địa phương' ? 'selected' : ''}>Địa phương</option><option ${r.level === 'Bộ ngành' ? 'selected' : ''}>Bộ ngành</option></select></label></div></section>
     <section class="surface"><div class="toolbar"><h3>Công văn đăng ký</h3><span class="grow"></span><button type="button" class="btn" data-open-word>${icon("plus")} Tạo nhanh</button></div>${registrationDocs.map(d => `<label class="resource-doc-choice"><input type="checkbox" data-resource-doc="registeredDocumentIds" value="${d.id}" ${(r.registeredDocumentIds || []).includes(d.id) ? 'checked' : ''}> Công văn · ${esc(d.no || 'Chưa có số')}</label>`).join('') || '<p class="muted">Chưa có công văn trong danh mục.</p>'}${quickWordPanel('Công văn')}</section>
-    <section class="surface"><div class="toolbar"><h3>Văn bản cấp tài nguyên</h3><span class="grow"></span><button class="btn" type="button" id="resourceQuickDocumentToggleV7" data-open-word>${icon('plus')} Tạo nhanh</button></div>${assetDocs.map(d => `<label class="resource-doc-choice"><input type="checkbox" data-resource-doc="assetDocumentIds" value="${d.id}" ${(resourceDocumentIdsV7(r)).includes(d.id) ? 'checked' : ''}> ${esc(d.no || 'Chưa có số')} · ${esc(d.summary || 'Văn bản cấp tài nguyên')}</label>`).join('') || '<p class="muted">Chưa có văn bản cấp tài nguyên trong danh mục.</p>'}
+    <section class="surface"><div class="toolbar"><h3>Văn bản các đơn vị (Bộ ngành/địa phương,...) xin cấp phát tài nguyên</h3><span class="grow"></span><button class="btn" type="button" id="resourceQuickDocumentToggleV7" data-open-word>${icon('plus')} Tạo nhanh</button></div>${assetDocs.map(d => `<label class="resource-doc-choice"><input type="checkbox" data-resource-doc="assetDocumentIds" value="${d.id}" ${(resourceDocumentIdsV7(r)).includes(d.id) ? 'checked' : ''}> ${esc(d.no || 'Chưa có số')} · ${esc(d.summary || 'Văn bản cấp tài nguyên')}</label>`).join('') || '<p class="muted">Chưa có văn bản cấp tài nguyên trong danh mục.</p>'}
       ${quickWordPanel('Văn bản cấp tài nguyên')}</section>
-    <section class="surface"><div class="toolbar"><h3>Tệp đính kèm tài nguyên</h3><span class="grow"></span><label class="btn">${icon('upload')} Tải tệp lên<input id="resourceFilesV7" type="file" multiple hidden></label></div>${fileLinks(r.attachments || []) || '<p class="muted">Chưa có tệp đính kèm.</p>'}</section>
-    <section class="surface"><label class="resource-create-task-toggle"><input type="checkbox" name="createTaskV7" ${r.createTask ? 'checked' : ''}> Tạo kèm công việc</label><p class="small muted">Khi bật, tài nguyên và task sẽ được lưu cùng lúc.</p><div data-embedded-task>${resourceTaskCardV7(r)}</div></section>
+    <section class="surface"><div class="toolbar"><h3>Phụ lục đính kèm (nếu có)</h3><span class="grow"></span><label class="btn">${icon('upload')} Tải tệp lên<input id="resourceFilesV7" type="file" multiple hidden></label></div>${fileLinks(r.attachments || []) || '<p class="muted">Chưa có tệp đính kèm.</p>'}</section>
+    <section class="surface"><label class="resource-create-task-toggle"><input type="checkbox" name="createTaskV7" ${r.createTask ? 'checked' : ''}> Tạo kèm công việc</label><p>Khi bật, tài nguyên và task sẽ được lưu cùng lúc.</p><div data-embedded-task>${resourceTaskCardV7(r)}</div></section>
     <section class="surface"><div class="toolbar"><h3>Trường tùy chỉnh</h3><span class="grow"></span><button class="btn" type="button" id="resourceAddFieldV7">+ Thêm trường</button></div>${r.customFields.map(resourceCustomFieldRowV7).join('')}</section>
     <p class="error" id="resourceErrorV7" role="alert"></p><div class="modal-foot"><button type="button" class="btn" id="resourceCancelV7">Hủy</button><button type="submit" class="btn primary">Lưu tài nguyên</button></div></form>`, true);
   const form = $('#resourceFormV7');
@@ -924,6 +925,10 @@ function drawResourceFormV7() {
   form.onsubmit = async e => {
     e.preventDefault();
     if (resourceSaveInFlightV7 || stagingDocument) return;
+    if (wordDrafts.get(r)?.reading) {
+      form.querySelector('#resourceErrorV7').textContent = 'Frontend · DOCX_PENDING: Đang đọc phiếu. Vui lòng đợi trước khi lưu.';
+      return;
+    }
     capture();
     if (resourceSaveNeedsReloadV7 || r.saveOutcomeUncertain) { $('#resourceErrorV7').textContent = 'Kết quả lần lưu trước chưa thể xác minh an toàn. Bản nháp đang được giữ; hãy tải lại workspace để đồng bộ trước khi thử lưu tiếp.'; return; }
     if (r.lastMutationCommitted) { $('#resourceErrorV7').textContent = 'Tài nguyên đã được lưu trên máy chủ nhưng chưa tải lại được dữ liệu. Bản nháp vẫn được giữ; hãy tải lại trang để đồng bộ trước khi tiếp tục.'; return; }
@@ -1211,7 +1216,7 @@ async function resourceDetailV7(id, revisionId = '', { current = false } = {}) {
 function bindV7() {
   $$('[data-kanban-tab]').forEach(btn => btn.onclick = () => { activeTaskFilter.bucket = btn.dataset.kanbanTab === 'all' ? '' : btn.dataset.kanbanTab; render() });
   $$('[data-bucket]').forEach(btn => btn.onclick = () => { activeTaskFilter.bucket = btn.dataset.bucket; page = 'tasks'; render() });
-  $$('[data-catalog-type-v7]').forEach(btn => btn.onclick = () => { catalogTypeFilter = btn.dataset.catalogTypeV7; render() });
+  $('#catalogTypeV7')?.addEventListener('change', event => { catalogTypeFilter = event.target.value; render(); $('#catalogTypeV7')?.focus(); });
   $('#catalogSearchV7')?.addEventListener('input', e => { catalogSearchV7 = e.target.value; $('#catalogTableV7').innerHTML = catalogTableV7(); bindCatalogV7() });
   $$('[data-catalog-v7-new]').forEach(btn => btn.onclick = () => catalogFormV7());
   $('#resourceSearchV7')?.addEventListener('input', e => { resourceSearchV7 = e.target.value; render() });

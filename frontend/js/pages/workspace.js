@@ -289,7 +289,7 @@ function homeWorkspace() {
     unreadCount = state.notifications.filter(n => n.recipientId === session && !n.read).length,
     lateCount = ts.filter(t => M.bucket(t) === 'late').length;
 
-  return head('Trang chính') + `<section class="surface home-overview-surface">` + `
+  return `<section class="surface home-overview-surface">` + `
   <!-- Welcome Banner Google Cloud Console -->
   <div class="welcome-banner">
     <div class="welcome-main">
@@ -741,8 +741,7 @@ function statsWorkspace() {
   const summaryTasks = ts.filter(taskMatchesFilters).filter(t => [t.title, t.code, fmt(t.start), fmt(t.due), t.start, t.due].join(' ').toLocaleLowerCase('vi').includes(taskSearch.toLocaleLowerCase('vi')));
   activeTaskFilter.bucket = savedBucket;
 
-  return head('Thống kê công việc') +
-    `<section class="surface stats-summary-surface"><div class="section-title"><h2>Tổng quan công việc</h2></div>${summaryCards(summaryTasks, true, true)}</section>` +
+  return `<section class="surface stats-summary-surface"><div class="section-title"><h2>Tổng quan công việc</h2></div>${summaryCards(summaryTasks, true, true)}</section>` +
     `<div class="stats-grid-layout">
       <!-- CỘT TRÁI: THEO NHÓM QUẢN LÝ (ACCORDION) -->
       <section class="surface panel-pad">

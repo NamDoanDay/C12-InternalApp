@@ -993,7 +993,7 @@ html.modal-open #main {
 
 #app .main {
   min-width: 0;
-  margin: 88px 16px 16px 292px;
+  margin: 64px -8px 12px 300px;
   padding: 20px 24px;
   overflow-x: hidden;
   transition: margin 220ms cubic-bezier(0.2, 0.8, 0.2, 1);

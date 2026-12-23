@@ -126,12 +126,12 @@ function view() {
     org: orgView,
     personnel: personnelView,
     accounts: accountsView,
-    stats: () => head('Thống kê', '', '') + `<div class="surface empty"><h3 style="color:var(--text-contrast-primary)">Chưa cấu hình thống kê</h3><p class="muted">Số liệu được tổng hợp theo từng mốc công văn.</p></div>`
+    stats: () => `<div class="surface empty"><h3 style="color:var(--text-contrast-primary)">Chưa cấu hình thống kê</h3><p class="muted">Số liệu được tổng hợp theo từng mốc công văn.</p></div>`
   }[page] || homeView)();
 }
 
 function homeView() {
-  return head('Trang chính') + `<section class="surface home-quick-surface"><div class="section-title"><h2>Truy cập nhanh</h2></div>
+  return `<section class="surface home-quick-surface"><div class="section-title"><h2>Truy cập nhanh</h2></div>
   <div class="quick-grid">
     ${[
       ['resources', 'folder', 'Quản lý tài nguyên', 'Đối chiếu công văn và cập nhật nhu cầu hạ tầng.'],
