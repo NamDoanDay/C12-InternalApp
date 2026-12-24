@@ -949,7 +949,7 @@ function drawResourceFormV7(preserveScroll = false) {
       const entry = surveys?.get(id);
       return entry?.reading || entry?.pending;
     })) {
-      form.querySelector('#resourceErrorV7').textContent = 'Frontend · DOCX_PENDING: Hoàn tất đọc và xác nhận phiếu trước khi lưu.';
+      form.querySelector('#resourceErrorV7').textContent = 'Frontend · SURVEY_PENDING: Hoàn tất đọc phiếu, chọn phụ lục hoặc đối chiếu các ô được đánh dấu trước khi lưu.';
       return;
     }
     capture();
@@ -997,7 +997,7 @@ function drawResourceFormV7(preserveScroll = false) {
   for (const panel of form.querySelectorAll('[data-survey-document]')) {
     const id = panel.dataset.surveyDocument;
     if (!ui.surveys.has(id)) ui.surveys.set(id, {});
-    bindSurvey(form, r, ui.surveys.get(id), capture, panel, id);
+    bindSurvey(form, r, ui, ui.surveys.get(id), capture, panel, id);
   }
   for (const placeholder of form.querySelectorAll('[data-quick]')) {
     const type = placeholder.dataset.quick;
@@ -1155,7 +1155,7 @@ async function saveResourceWithTaskV7(draft, form) {
     const next = await C12Api.loadWorkspace(() => !form || form.isConnected);
     draft.lastMutationCommitted = false; resourceSaveNeedsReloadV7 = false;
     if (!next) { window.c12PendingRealtimeRefresh = true; flushPendingRealtimeRefresh(); return; }
-    state = next; resourceDraftV7 = null; closeOverlay(); render(); toast(draft.createTask ? 'Đã lưu tài nguyên và công việc đi kèm.' : 'Đã lưu tài nguyên.'); return;
+    state = next; resourceDraftV7 = null; closeOverlay(); render(); toast(draft.createTask ? 'Đã lưu tài nguyên và công việc đi kèm.' : saved.merged ? 'Đã gộp vào tài nguyên đang hoạt động.' : 'Đã lưu tài nguyên.'); return;
   }
   const backup = V7.clone(state);
   const stagedFiles = { ...taskDraftFiles }, stagedDocuments = V7.clone(taskDraftDocuments);
@@ -1227,7 +1227,7 @@ async function resourceDetailV7(id, revisionId = '', { current = false } = {}) {
   $('#editResourceV7')?.addEventListener('click', () => resourceFormV7(id));
   $('#deleteResourceV7')?.addEventListener('click', async () => {
     if (window.C12Api?.authenticated) {
-      try { await C12Api.post(`/resources/${encodeURIComponent(id)}/archive`, {}); state = await C12Api.loadWorkspace(); closeOverlay(); render(); toast('Đã lưu trữ tài nguyên; lịch sử và các liên kết được giữ.'); }
+      try { await C12Api.post(`/resources/${encodeURIComponent(id)}/archive`, {}); state = await C12Api.loadWorkspace(); closeOverlay(); render(); toast('Đã xóa tài nguyên khỏi bảng. Lịch sử và các liên kết được giữ.'); }
       catch (error) { C12Api.report(error); }
       return;
     }

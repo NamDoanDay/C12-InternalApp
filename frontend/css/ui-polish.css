@@ -2419,7 +2419,7 @@ a[href]:not([aria-disabled="true"]),
   font-size: 12px;
 }
 
-#resourceFormV7 :is(.resource-survey-panel, .resource-survey-preview, .survey-appendix-picker, .survey-review-fields) {
+#resourceFormV7 :is(.resource-survey-panel, .resource-survey-preview, .survey-appendix-picker) {
   min-width: 0;
   max-width: 100%;
   overflow-x: hidden;
@@ -2462,15 +2462,17 @@ a[href]:not([aria-disabled="true"]),
 
 #resourceFormV7 .survey-review-badge {
   align-self: flex-start;
+  max-width: 100%;
   border: 1px solid var(--glass-border);
   border-radius: 5px;
+  background: var(--glass-bg-strong);
+  color: var(--text-primary);
+  cursor: pointer;
   padding: 1px 3px;
   font-size: 10px;
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
-
-#resourceFormV7 [data-confirm-ocr] { margin-top: 16px; }
 
 @container (max-width: 460px) {
   #resourceFormV7 .form-grid { grid-template-columns: minmax(0, 1fr); }
@@ -2491,4 +2493,6 @@ a[href]:not([aria-disabled="true"]),
 #resourceFormV7 .survey-notes:has([data-survey-notes-text]:empty) { display: none; }
 #resourceFormV7 .survey-notes-icon { flex: 0 0 auto; }
 #resourceFormV7 .survey-notes-icon svg { display: block; width: 16px; height: 16px; }
-#resourceFormV7 [data-confirm-ocr] ~ .survey-notes { margin-top: 24px; }
+
+.account-archived-status { color: #b42318; }
+.dark .account-archived-status { color: #fda4a4; }

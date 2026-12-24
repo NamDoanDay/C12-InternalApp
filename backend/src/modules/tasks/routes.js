@@ -421,7 +421,7 @@ async function resolveResource(connection, input, actorId, role) {
     resourceId = rows[0].id;
   } else {
     if (!identity || !input.unitName || !input.managingAgency || !input.systemName) throw new AppError(422, 'VALIDATION_ERROR', 'Cần nhập đủ tên đơn vị, cơ quan quản lý và hệ thống.');
-    const [rows] = await connection.execute('SELECT id FROM resources WHERE identity_key = ? AND archived_at IS NULL FOR UPDATE', [identity]);
+    const [rows] = await connection.execute('SELECT id FROM resources WHERE identity_key = ? AND active_identity_marker = 1 FOR UPDATE', [identity]);
     resourceId = rows[0]?.id;
     if (!resourceId) {
       resourceId = randomUUID();

@@ -5,11 +5,26 @@ paths.bell = 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4';
 const finalRender = render; render = function () { finalRender(); let notify = $('[data-action=notifications] svg'); if (notify) notify.innerHTML = `<path d="${paths.bell}"/>` };
 render();
 const workspaceBindFinal = bindWorkspace; bindWorkspace = function () { workspaceBindFinal(); $$('[data-catalog-edit]').forEach(e => e.onclick = () => catalogDrawer(e.dataset.kind, e.dataset.catalogEdit)) };
-const workspaceBindAccounts = bindWorkspace; bindWorkspace = function () { workspaceBindAccounts(); if (admin() && page === 'accounts') { let rows = $$('.main table tbody tr'); rows.forEach((tr, i) => { let u = state.users[i]; if (!u) return; let cell = tr.lastElementChild; if (cell) { let b = document.createElement('button'); b.className = 'btn text'; b.textContent = 'Sửa tài khoản'; b.onclick = () => editWorkspaceAccount(u.id); cell.prepend(b) } }) } };
+const workspaceBindAccounts = bindWorkspace;
+bindWorkspace = function () {
+  workspaceBindAccounts();
+  if (admin() && page === 'accounts') {
+    $$('[data-edit-account]').forEach(button => {
+      button.onclick = () => editWorkspaceAccount(button.dataset.editAccount);
+    });
+  }
+};
 function editWorkspaceAccount(id) {
   if (!admin()) return;
   const user = state.users.find(item => item.id === id);
   if (!user) return;
+  if (user.archivedAt) {
+    modal('Sửa tài khoản', `<p class="account-archived-status">Đã xóa</p><p>${esc(user.username)}</p>`, async () => {
+      if (!admin()) throw Error('Chỉ admin được quản lý tài khoản.');
+      await finishWorkspaceMutation(C12Api.post(`/admin/users/${encodeURIComponent(id)}/restore`, {}), 'Đã khôi phục tài khoản.');
+    }, false, 'Khôi phục tài khoản');
+    return;
+  }
   const people = state.people.filter(person => !state.users.some(item => item.id !== id && item.personId === person.id));
   modal('Sửa tài khoản', `
     ${field('Tên hiển thị', 'name', user.name, 'text', true)}${field('Email', 'email', user.email, 'email')}
@@ -21,7 +36,8 @@ function editWorkspaceAccount(id) {
       <option value="">Chưa liên kết</option>
       ${user.personId && !people.some(person => person.id === user.personId) ? `<option value="${esc(user.personId)}" selected>Hồ sơ đã lưu trữ</option>` : ''}
       ${people.map(person => `<option value="${esc(person.id)}" ${person.id === user.personId ? 'selected' : ''}>${esc(person.name)} · ${esc(groupName(person.groupId))}</option>`).join('')}
-    </select></label>`, async data => {
+    </select></label>
+    <button type="button" class="btn" id="resetWorkspacePassword">Đặt lại mật khẩu</button>`, async data => {
     if (!admin()) throw Error('Chỉ admin được quản lý tài khoản.');
     if (id === session && data.role !== 'admin') throw Error('Không thể tự hạ quyền tài khoản đang dùng.');
     const payload = { displayName: data.name, email: data.email || null, role: data.role, personId: data.personId || null };
@@ -31,6 +47,22 @@ function editWorkspaceAccount(id) {
     });
     await finishWorkspaceMutation(write, 'Đã cập nhật tài khoản và liên kết nhân sự.');
   });
+  $('#resetWorkspacePassword').onclick = async event => {
+    if (!admin() || !confirm('Đặt lại mật khẩu cho tài khoản này?')) return;
+    const button = event.currentTarget;
+    const submit = $('#saveForm');
+    button.disabled = true;
+    submit.disabled = true;
+    try {
+      const result = await C12Api.post(`/admin/users/${encodeURIComponent(id)}/reset-password`, {});
+      if (button.isConnected && admin()) showTemporaryPassword(result.temporaryPassword);
+    } catch (error) {
+      if (button.isConnected) $('#formError').textContent = C12FormErrorMessage(error);
+    } finally {
+      button.disabled = false;
+      submit.disabled = false;
+    }
+  };
 }
 const workspaceRenderTaskForm = renderTaskForm; renderTaskForm = function () { workspaceRenderTaskForm(); if (formTask.officialIds.length) { let section = $('.appendix-table')?.closest('.table-scroll'); section?.insertAdjacentHTML('beforebegin', `<label class="field resource-doc-selector"><span>Công văn đang chỉnh tài nguyên</span><select id="resourceEditDoc">${formTask.officialIds.map(id => `<option value="${id}" ${id === (formTask.resourceEditDocId || formTask.officialIds[0]) ? 'selected' : ''}>${esc(docBy('officials', id)?.no)}</option>`).join('')}</select></label>`); $('#resourceEditDoc')?.addEventListener('change', e => { captureTaskForm(); formTask.resourceEditDocId = e.target.value; renderTaskForm() }) } };
 function catalogDrawer(kind, id) { let d = docBy(kind, id); if (!d) return; drawer((kind === 'officials' ? 'Công văn ' : 'Văn bản ') + d.no, d.summary, `<div class="drawer-body"><dl class="task-meta">${[['Số', d.no], ['Ngày phát hành', day(d.date)], ['Trích yếu', d.summary], ['Cơ quan ban hành', d.agency || '—'], ['Ghi chú', d.note || '—']].map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>${fileLinks(d.files)}<div class="detail-actions"><button class="btn primary" id="editCatalogDetail">Chỉnh sửa</button><button class="btn danger" id="archiveCatalogDetail">Lưu trữ</button></div><h3>Task liên quan</h3>${taskList(visibleTasks().filter(t => (kind === 'officials' ? t.officialIds : t.documentIds).includes(id)))}</div>`); $('#editCatalogDetail').onclick = () => catalogEdit(kind, id); $('#archiveCatalogDetail').onclick = () => { d.archived = true; done('Đã lưu trữ mục; liên kết và lịch sử được giữ') }; $$('#overlay [data-task]').forEach(e => e.onclick = () => taskDrawer(e.dataset.task)) }

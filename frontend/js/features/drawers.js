@@ -397,14 +397,44 @@ function personForm(id) {
   });
 }
 
+function showTemporaryPassword(password) {
+  drawer('Mật khẩu tạm', '', `<div class="drawer-body">
+    <label class="field"><span>Mật khẩu tạm</span><input id="temporaryPasswordResult" type="text" readonly autocomplete="off"></label>
+    <button type="button" class="btn primary" id="copyTemporaryPassword">Sao chép</button>
+    <span id="temporaryPasswordStatus" role="status"></span>
+  </div>`);
+  const output = $('#temporaryPasswordResult');
+  output.value = password;
+  $('#copyTemporaryPassword').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(output.value);
+      if (output.isConnected) $('#temporaryPasswordStatus').textContent = 'Đã sao chép.';
+    } catch {
+      if (output.isConnected) {
+        output.select();
+        $('#temporaryPasswordStatus').textContent = 'Nhấn Ctrl+C để sao chép.';
+      }
+    }
+  };
+  const currentSession = session;
+  C12Api.loadWorkspace(() => session === currentSession && admin()).then(next => {
+    if (!next || session !== currentSession || !admin()) return;
+    state = next;
+    render();
+  }).catch(C12Api.report);
+}
+
 function userForm() {
   if (!admin()) return;
-  modal('Tạo tài khoản', `${field('Tên đăng nhập', 'username', '', 'text', true)}${field('Họ và tên', 'name', '', 'text', true)}${field('Email', 'email', '', 'email')}<label class="field"><span>Vai trò</span><select name="role"><option value="user">User</option><option value="admin">Admin</option></select></label><label class="field"><span>Liên kết hồ sơ</span><select name="personId"><option value="">Chưa liên kết</option>${state.people.filter(p => !state.users.some(u => u.personId === p.id)).map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label><p class="small muted">Máy chủ tạo mật khẩu tạm dùng một lần; người dùng phải đổi sau khi đăng nhập.</p>`, async d => {
-    try {
-      const result = await C12Api.post('/admin/users', { username: d.username.trim(), displayName: d.name.trim(), email: d.email || '', role: d.role, personId: d.personId || null });
-      state = await C12Api.loadWorkspace(); closeOverlay(); render(); toast(`Tài khoản đã tạo. Mật khẩu tạm: ${result.temporaryPassword}`);
-    } catch (error) { C12Api.report(error); }
-  });
+  const password = Array.from(crypto.getRandomValues(new Uint8Array(18)), byte => byte.toString(16).padStart(2, '0')).join('');
+  modal('Tạo tài khoản', `${field('Tên đăng nhập', 'username', '', 'text', true)}<label class="field"><span>Mật khẩu tạm</span><input name="temporaryPassword" type="text" autocomplete="off" spellcheck="false" required minlength="12" maxlength="256" value="${esc(password)}"></label>${field('Họ và tên', 'name', '', 'text', true)}${field('Email', 'email', '', 'email')}<label class="field"><span>Vai trò</span><select name="role"><option value="user">User</option><option value="admin">Admin</option></select></label><label class="field"><span>Liên kết hồ sơ</span><select name="personId"><option value="">Chưa liên kết</option>${state.people.filter(p => !state.users.some(u => u.personId === p.id)).map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>`, async (d, form) => {
+    const result = await C12Api.post('/admin/users', {
+      username: d.username.trim(), displayName: d.name.trim(), email: d.email || '',
+      role: d.role, personId: d.personId || null, temporaryPassword: d.temporaryPassword
+    });
+    if (!form.isConnected || !admin()) return;
+    showTemporaryPassword(result.temporaryPassword);
+  }, false, 'Tạo tài khoản');
 }
 
 function approve(id) {

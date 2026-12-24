@@ -497,6 +497,41 @@ textarea {
   border-radius: 14px;
 }
 
+.data-table .document-summary-cell {
+  max-width: none;
+  min-width: 300px;
+  white-space: normal;
+}
+
+.home-recent-surface .data-table :is(th, td) {
+  padding: 5px 10px;
+}
+
+.home-recent-surface .data-table td {
+  height: 36px;
+}
+
+@media (max-width: 640px) {
+  .home-recent-surface,
+  .home-recent-surface .table-scroll {
+    min-width: 0;
+  }
+
+  .home-recent-surface .data-table :is(th, td) {
+    padding-inline: 5px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .home-recent-surface .data-table .document-summary-cell {
+    min-width: 0;
+  }
+
+  .home-recent-surface .data-table .chip {
+    white-space: normal;
+  }
+}
+
 .knowledge-content-surface {
   display: grid;
   gap: 18px;

@@ -320,7 +320,7 @@ export function createResourcesRouter({ pool }) {
       const input = parse(resourceInput, req.body);
       const taskInput = input.createTask ? validateTaskInput({ ...input.task, type: 'resource', resource: { unitName: input.unitName, managingAgency: input.managingAgency, systemName: input.systemName } }) : null;
       await connection.beginTransaction();
-      const identity = identityKey(input), [matches] = await connection.execute('SELECT * FROM resources WHERE identity_key = ? AND archived_at IS NULL FOR UPDATE', [identity]);
+      const identity = identityKey(input), [matches] = await connection.execute('SELECT * FROM resources WHERE identity_key = ? AND active_identity_marker = 1 FOR UPDATE', [identity]);
       const existing = matches[0] || null;
       const before = existing ? (await hydrateResources(connection, [existing]))[0] : null;
       const id = existing?.id || randomUUID();
@@ -531,7 +531,7 @@ export function createResourcesRouter({ pool }) {
       await assertResourceEditable(connection, req.auth, id, current.created_by);
       const [before] = await hydrateResources(connection, [current]);
       const nextIdentity = identityKey(input);
-      const [dupes] = await connection.execute('SELECT id FROM resources WHERE identity_key = ? AND id <> ? AND archived_at IS NULL', [nextIdentity, id]);
+      const [dupes] = await connection.execute('SELECT id FROM resources WHERE identity_key = ? AND active_identity_marker = 1 AND id <> ?', [nextIdentity, id]);
       if (dupes[0]) throw new AppError(409, 'RESOURCE_IDENTITY_EXISTS', 'Đơn vị, cơ quan quản lý và hệ thống này đã có trong danh mục tài nguyên.');
       if (input.quickAssetDocument) {
         const documentId = await resolveQuickAssetDocument(connection, input.quickAssetDocument, req.auth, req.id);
@@ -610,8 +610,7 @@ export function createResourcesRouter({ pool }) {
     finally { connection.release(); }
   });
 
-  router.post('/:id/archive', archiveResource(pool, true));
-  router.post('/:id/restore', archiveResource(pool, false));
+  router.post('/:id/archive', archiveResource(pool));
   return router;
 }
 
@@ -834,24 +833,17 @@ async function lockResource(connection, id) {
   return rows[0];
 }
 
-function archiveResource(pool, archived) {
+function archiveResource(pool) {
   return async (req, res, next) => {
     const connection = await pool.getConnection();
     try {
       const id = uuid(req.params.id); await connection.beginTransaction();
-      let current;
-      if (archived) current = await lockResource(connection, id);
-      else {
-        const [rows] = await connection.execute('SELECT * FROM resources WHERE id = ? AND archived_at IS NOT NULL FOR UPDATE', [id]);
-        if (!rows[0]) throw new AppError(404, 'NOT_FOUND', 'Không tìm thấy tài nguyên đã lưu trữ.');
-        current = rows[0];
-      }
+      const current = await lockResource(connection, id);
       await assertResourceEditable(connection, req.auth, id, current.created_by);
-      if (!archived && req.auth.role !== 'admin') throw new AppError(403, 'FORBIDDEN', 'Chỉ admin được khôi phục tài nguyên.');
-      await connection.execute(archived ? `UPDATE resources SET archived_at = CURRENT_TIMESTAMP(3), version = version + 1 WHERE id = ?` : `UPDATE resources SET archived_at = NULL, version = version + 1 WHERE id = ?`, [id]);
-      await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: archived ? 'archived' : 'restored', snapshot: resourceSnapshot((await hydrateResources(connection, [current]))[0]), deletionAudience: archived ? await resourceAudience(connection) : null });
-      await enqueueResourceEvent(connection, { id, version: Number(current.version) + 1, eventType: archived ? 'resource.archived' : 'resource.restored', req, actorId: req.auth.userId });
-      await connection.commit(); res.json({ data: { id, archived } });
+      await connection.execute('UPDATE resources SET archived_at = CURRENT_TIMESTAMP(3), version = version + 1 WHERE id = ?', [id]);
+      await recordRevision(connection, { entityType: 'resource', entityId: id, actorId: req.auth.userId, action: 'archived', snapshot: resourceSnapshot((await hydrateResources(connection, [current]))[0]), deletionAudience: await resourceAudience(connection) });
+      await enqueueResourceEvent(connection, { id, version: Number(current.version) + 1, eventType: 'resource.archived', req, actorId: req.auth.userId });
+      await connection.commit(); res.json({ data: { id, archived: true } });
     } catch (error) { await connection.rollback(); next(error); }
     finally { connection.release(); }
   };
@@ -882,7 +874,16 @@ function relationChanges(before, after) {
 function diffSnapshot(current, next) { const before = { unitName: current.unit_name, managingAgency: current.managing_agency, systemName: current.system_name, levelName: current.level_name, directColumns: current.direct_columns, directRows: current.direct_rows, customFields: current.custom_fields }; return Object.keys(before).filter(key => !isDeepStrictEqual(before[key] ?? null, next[key] ?? null)); }
 function parse(schema, value) { const result = schema.safeParse(value); if (!result.success) throw new AppError(422, 'VALIDATION_ERROR', 'Dữ liệu gửi lên chưa hợp lệ.', 'Backend', result.error.issues.map(issue => ({ field: issue.path.join('.'), code: issue.code, message: issue.message }))); return result.data; }
 function validationError(error) { return error instanceof z.ZodError ? new AppError(422, 'VALIDATION_ERROR', 'Dữ liệu gửi lên chưa hợp lệ.', 'Backend', error.issues) : error; }
-function mapConflict(error) { return error.code === 'ER_DUP_ENTRY' ? new AppError(409, 'CONFLICT', 'Tài nguyên hoặc liên kết bị trùng.') : null; }
+function mapConflict(error) {
+  if (error.code === 'ER_LOCK_DEADLOCK' || error.code === 'ER_LOCK_WAIT_TIMEOUT') {
+    return new AppError(409, 'CONFLICT', 'Tài nguyên đang được cập nhật đồng thời. Vui lòng thử lại.');
+  }
+  if (error.code !== 'ER_DUP_ENTRY') return null;
+  const message = /\buq_resources_identity\b/.test(error.sqlMessage || '')
+    ? 'Đã có tài nguyên đang hoạt động với cùng đơn vị, cơ quan quản lý và hệ thống.'
+    : 'Tài nguyên hoặc liên kết bị trùng.';
+  return new AppError(409, 'CONFLICT', message);
+}
 function uuid(value) { const parsed = z.string().uuid().safeParse(value); if (!parsed.success) throw new AppError(400, 'BAD_REQUEST', 'Mã tài nguyên hoặc văn bản không hợp lệ.'); return parsed.data; }
 function uuidList(value) { const list = Array.isArray(value) ? value : String(value).split(','); const parsed = z.array(z.string().uuid()).max(100).safeParse(list); if (!parsed.success || !parsed.data.length) throw new AppError(400, 'BAD_REQUEST', 'Danh sách văn bản không hợp lệ.'); return [...new Set(parsed.data)]; }
 function pageNumber(value, min, max) { const parsed = z.coerce.number().int().min(min).max(max).safeParse(value); if (!parsed.success) throw new AppError(400, 'BAD_REQUEST', 'Tham số phân trang không hợp lệ.'); return parsed.data; }

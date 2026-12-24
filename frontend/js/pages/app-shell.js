@@ -230,7 +230,7 @@ function docTable(ds) {
           <td class="muted">${i + 1}</td>
           <td><span class="chip active">${esc(d.no)}</span></td>
           <td>${day(d.date)}</td>
-          <td style="max-width:none;white-space:normal;min-width:300px">${esc(d.summary)}</td>
+          <td class="document-summary-cell">${esc(d.summary)}</td>
           <td>${icon('arrow')}</td>
         </tr>`).join('')}
       </tbody>
@@ -358,15 +358,17 @@ function accountsView() {
     </div>`).join('')}
     <div class="table-scroll">
       <table class="data-table">
-        <thead><tr><th>Tên</th><th>Email</th><th>Vai trò</th><th>Trạng thái</th><th>Hồ sơ</th><th></th></tr></thead>
+        <thead><tr><th>Tên</th><th>Tên đăng nhập</th><th>Email</th><th>Vai trò</th><th>Trạng thái</th><th>Trạng thái mật khẩu</th><th>Hồ sơ</th><th></th></tr></thead>
         <tbody>
           ${state.users.map(u => `<tr>
             <td>${esc(u.name)}</td>
+            <td>${esc(u.username || '—')}</td>
             <td>${esc(u.email)}</td>
             <td>${u.role}</td>
-            <td><span class="chip ${u.status === 'approved' ? 'active' : ''}">${{ approved: 'Đã duyệt', pending: 'Chờ duyệt', rejected: 'Từ chối' }[u.status]}</span></td>
+            <td>${u.archivedAt ? '<strong class="account-archived-status">Đã xóa</strong>' : `<span class="chip ${u.status === 'approved' ? 'active' : ''}">${{ approved: 'Đã duyệt', pending: 'Chờ duyệt', rejected: 'Từ chối', inactive: 'Ngừng hoạt động' }[u.status] || '—'}</span>`}</td>
+            <td>${u.mustChangePassword ? 'Cần đổi mật khẩu' : '—'}</td>
             <td>${esc(state.people.find(p => p.id === u.personId)?.name || 'Chưa liên kết')}</td>
-            <td>${u.id !== session ? ib('trash', 'delete-user:' + u.id, 'Xóa tài khoản') : ''}</td>
+            <td>${admin() ? `<button type="button" class="btn text" data-edit-account="${esc(u.id)}">Sửa tài khoản</button>${u.id !== session && !u.archivedAt ? ib('trash', 'delete-user:' + u.id, 'Xóa tài khoản') : ''}` : ''}</td>
           </tr>`).join('')}
         </tbody>
       </table>

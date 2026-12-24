@@ -8,7 +8,8 @@ import { enqueueOutbox } from '../../db/write-helpers.js';
 const createUserSchema = z.object({
   username: z.string().trim().min(3).max(120), displayName: z.string().trim().min(1).max(180),
   email: z.string().trim().email().max(254).optional().or(z.literal('')),
-  personId: z.string().uuid().nullable().optional(), role: z.enum(['admin', 'user']).default('user')
+  personId: z.string().uuid().nullable().optional(), role: z.enum(['admin', 'user']).default('user'),
+  temporaryPassword: z.string().min(12).max(256).refine(value => value.trim().length >= 12).optional()
 }).strict();
 const patchUserSchema = z.object({
   displayName: z.string().trim().min(1).max(180).optional(),
@@ -69,7 +70,7 @@ export function createUsersRouter({ pool }) {
     const connection = await pool.getConnection();
     try {
       const input = parse(createUserSchema, req.body);
-      const temporaryPassword = randomBytes(24).toString('base64url');
+      const temporaryPassword = input.temporaryPassword ?? randomBytes(24).toString('base64url');
       const id = randomUUID();
       const hash = await argon2.hash(temporaryPassword, { type: argon2.argon2id });
       await connection.beginTransaction();
@@ -80,6 +81,7 @@ export function createUsersRouter({ pool }) {
       );
       await enqueueUserEvent(connection, 'user.created', id, req.id);
       await connection.commit();
+      res.set('Cache-Control', 'no-store');
       res.status(201).json({ data: { id, username: input.username, temporaryPassword, mustChangePassword: true } });
     } catch (error) { await connection.rollback(); next(mapUnique(error) || validation(error)); }
     finally { connection.release(); }
@@ -134,6 +136,7 @@ export function createUsersRouter({ pool }) {
         await connection.commit();
       } catch (error) { await connection.rollback(); throw error; }
       finally { connection.release(); }
+      res.set('Cache-Control', 'no-store');
       res.json({ data: { id, temporaryPassword, mustChangePassword: true } });
     } catch (error) { next(error); }
   });
