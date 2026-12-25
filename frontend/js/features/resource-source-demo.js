@@ -19,7 +19,7 @@ function resourceSourceQuery() {
 const sourceError = error => `${error.scope || 'Frontend'} · ${error.code || 'CLIENT_ERROR'}: ${error.message}${error.requestId ? ` · Mã yêu cầu ${error.requestId}` : ''}`;
 const sourceSettingsPath = '/resources/source/configuration';
 const sourceLoading = '<p class="muted" role="status">Đang tải tài nguyên nguồn…</p>';
-const sourceRetry = error => `<div role="alert">${esc(sourceError(error))} <button type="button" class="btn text" data-source-retry>Thử lại</button></div>`;
+const sourceRetry = error => `<div role="alert">${esc(sourceError(error))} <button type="button" class="btn primary" data-source-retry>Thử lại</button></div>`;
 
 function sourceResourcePanel() {
   return `<section class="surface source-demo-panel" id="sourceResourcePanel"><header><h2>Tài nguyên nguồn</h2>

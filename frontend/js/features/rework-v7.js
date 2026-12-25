@@ -380,7 +380,7 @@ resourcesWorkspace = function () {
         <label class="task-search">${icon('search')}<input id="resourceSearchV7" value="${esc(resourceSearchV7)}" placeholder="Tìm tên đơn vị, cơ quan quản lý, hệ thống..."></label>
         <label class="field resource-document-filter"><span>Văn bản</span><select id="resourceDocumentFilterV7"><option value="">Tất cả</option>${filterDocs.map(d => `<option value="${d.id}" ${resourceFilters.documents?.includes(d.id) ? 'selected' : ''}>${esc(d.documentType || d.type)} ${esc(d.no || '')} · ${esc(d.summary || '')}</option>`).join('')}</select></label>
         <label class="field resource-self-filter"><span>Phạm vi</span><select id="resourceSelfV7"><option value="all" ${resourceFilters.self ? '' : 'selected'}>Tất cả</option><option value="mine" ${resourceFilters.self ? 'selected' : ''}>Được giao cho tôi</option></select></label>
-        ${resourceSearchV7 || resourceFilters.documents?.length || resourceFilters.self ? '<button class="btn text" id="clearResourceV7">Xóa bộ lọc</button>' : ''}
+        ${resourceSearchV7 || resourceFilters.documents?.length || resourceFilters.self ? '<button class="btn primary" id="clearResourceV7">Xóa bộ lọc</button>' : ''}
       </div>
       ` + sourceResourcePanel() +
     `<section class="surface resource-v7-panel" id="resourcePanel">
@@ -434,8 +434,8 @@ resourcesWorkspace = function () {
       </tbody></table>${records.length ? '' : '<div class="empty">Chưa có tài nguyên phù hợp. Tạo tài nguyên để bắt đầu.</div>'}</div>
       <div class="table-footer">
         <div class="flex gap">
-          <button class="btn text" id="addProjectionColumnBottom">${icon('plus')} Thêm cột</button>
-          <button type="button" class="btn text" id="addResourceRowsV7">${icon('plus')} Thêm hàng mới</button>
+          <button class="btn primary" id="addProjectionColumnBottom">${icon('plus')} Thêm cột</button>
+          <button type="button" class="btn primary" id="addResourceRowsV7">${icon('plus')} Thêm hàng mới</button>
         </div>
         <span class="small muted">${records.length} hệ thống · Rê chuột để highlight hàng và ô</span>
       </div>

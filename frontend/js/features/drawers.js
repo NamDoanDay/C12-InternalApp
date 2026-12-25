@@ -1,7 +1,7 @@
 function auth(register = false) {
   $('#app').className = '';
   if (C12Api.user?.mustChangePassword) {
-    $('#app').innerHTML = `<div class="auth-page"><div class="auth-card-wrap"><section class="auth-card"><form id="changePasswordForm"><h2>Đổi mật khẩu lần đầu</h2><p class="auth-subtitle">Đặt mật khẩu mới để tiếp tục sử dụng hệ thống.</p><label class="auth-input-wrap"><span class="sr-only">Mật khẩu hiện tại</span><input name="currentPassword" type="password" autocomplete="current-password" placeholder="Mật khẩu hiện tại" required></label><label class="auth-input-wrap"><span class="sr-only">Mật khẩu mới</span><input name="newPassword" type="password" autocomplete="new-password" minlength="12" placeholder="Mật khẩu mới (tối thiểu 12 ký tự)" required></label><label class="auth-input-wrap"><span class="sr-only">Xác nhận mật khẩu mới</span><input name="confirmPassword" type="password" autocomplete="new-password" minlength="12" placeholder="Nhập lại mật khẩu mới" required></label><p class="error" id="authError" role="alert"></p><button type="submit" class="btn primary auth-submit">Cập nhật mật khẩu</button><button type="button" class="btn text" id="changePasswordLogout">Đăng xuất</button></form></section></div></div>`;
+    $('#app').innerHTML = `<div class="auth-page"><div class="auth-card-wrap"><section class="auth-card"><form id="changePasswordForm"><h2>Đổi mật khẩu lần đầu</h2><p class="auth-subtitle">Đặt mật khẩu mới để tiếp tục sử dụng hệ thống.</p><label class="auth-input-wrap"><span class="sr-only">Mật khẩu hiện tại</span><input name="currentPassword" type="password" autocomplete="current-password" placeholder="Mật khẩu hiện tại" required></label><label class="auth-input-wrap"><span class="sr-only">Mật khẩu mới</span><input name="newPassword" type="password" autocomplete="new-password" minlength="12" placeholder="Mật khẩu mới (tối thiểu 12 ký tự)" required></label><label class="auth-input-wrap"><span class="sr-only">Xác nhận mật khẩu mới</span><input name="confirmPassword" type="password" autocomplete="new-password" minlength="12" placeholder="Nhập lại mật khẩu mới" required></label><p class="error" id="authError" role="alert"></p><button type="submit" class="btn primary auth-submit">Cập nhật mật khẩu</button><button type="button" class="btn primary" id="changePasswordLogout">Đăng xuất</button></form></section></div></div>`;
     $('#changePasswordForm').onsubmit = async event => {
       event.preventDefault(); const data = Object.fromEntries(new FormData(event.currentTarget));
       if (data.newPassword !== data.confirmPassword) return $('#authError').textContent = 'Mật khẩu xác nhận chưa khớp.';
@@ -120,9 +120,9 @@ function resourceDrawer(id, snapshotId) {
       </div>
       <div class="section-title"><h3>Thông tin bổ sung</h3></div>
       ${s.fields.map(f => `<div class="detail-pair"><span>${esc(f.name)}</span><span>${esc(f.value)} <button data-edit-field="${f.id}" aria-label="Sửa trường">${icon('edit')}</button><button data-delete-field="${f.id}" aria-label="Xóa trường">${icon('trash')}</button></span></div>`).join('')}
-      <button class="btn text" id="addSnapshotField">${icon('plus')}Thêm trường thông tin</button>
+      <button class="btn primary" id="addSnapshotField">${icon('plus')}Thêm trường thông tin</button>
       <div class="divider"></div>
-      <button class="btn text" id="editResource">${icon('edit')}Sửa dòng / cột tùy biến</button>
+      <button class="btn primary" id="editResource">${icon('edit')}Sửa dòng / cột tùy biến</button>
       <button class="btn danger" id="deleteResource">${icon('trash')}Xóa hệ thống</button>` : '<p>Chưa có mốc cập nhật.</p>'}
     </div>
   </div>`, true);

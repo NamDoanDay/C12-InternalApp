@@ -602,7 +602,7 @@ function tasksView() {
     ${renderMultiSelect('Văn bản', 'documents', state.documents.filter(d => !d.archived).map(d => [d.id, `${d.documentType || d.type} · ${d.no || 'Chưa có số'}`]), activeTaskFilter.documents)}
     ${renderMultiSelect('Loại công việc', 'types', [['document', 'Xử lý văn bản'], ['resource', 'Quản lý tài nguyên'], ['daily', 'Task thường']], activeTaskFilter.types)}
     ${(activeTaskFilter.groups.length || activeTaskFilter.documents.length || activeTaskFilter.types.length || activeTaskFilter.bucket) ?
-      `<button class="btn text" id="clearTaskFilters">${icon('close')} Xóa bộ lọc (${filtered.length}/${all.length})</button>` : ''}
+      `<button class="btn primary" id="clearTaskFilters">${icon('close')} Xóa bộ lọc (${filtered.length}/${all.length})</button>` : ''}
   </div>`;
 
   let lists = { processing: base.filter(t => M.bucket(t) === 'processing'), done: base.filter(t => M.bucket(t) === 'done'), late: base.filter(t => M.bucket(t) === 'late') };

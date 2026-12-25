@@ -9,9 +9,9 @@ function orgWorkspace(){
     <div class="toolbar">
       <span class="muted small">${admin()?'Kéo thả cán bộ vào nhóm hoặc dùng nút Chuyển nhóm.':'Chỉ admin có quyền điều chỉnh cơ cấu tổ.'}</span>
       <span class="grow"></span>
-      <button class="btn text" id="orgZoomOut" aria-label="Thu nhỏ sơ đồ">−</button>
+      <button class="btn primary" id="orgZoomOut" aria-label="Thu nhỏ sơ đồ">−</button>
       <span id="orgZoomLabel" style="font-weight:600">100%</span>
-      <button class="btn text" id="orgZoomIn" aria-label="Phóng to sơ đồ">+</button>
+      <button class="btn primary" id="orgZoomIn" aria-label="Phóng to sơ đồ">+</button>
     </div>
     <div class="graph-scroll">
       <div class="org-graph" id="orgGraph">
@@ -332,7 +332,7 @@ function notificationsDialog(tab='all'){
       <button class="btn ${tab==='all'?'primary':''}" id="notifyAll">Tất cả (${all.length})</button>
       <button class="btn ${tab==='unread'?'primary':''}" id="notifyUnread">Chưa đọc (${all.filter(n=>!n.read).length})</button>
       <span class="grow"></span>
-      <button class="btn text" id="notifyReadAll">Đánh dấu tất cả đã đọc</button>
+      <button class="btn primary" id="notifyReadAll">Đánh dấu tất cả đã đọc</button>
     </div>
     <div class="notification-list" style="padding:0 20px;overflow-y:auto;flex:1">
       ${list.map(n=>`<article class="notification-item ${n.read?'read':''}" style="display:flex;align-items:center;border-bottom:1px solid var(--border);padding:14px 0">
@@ -341,7 +341,7 @@ function notificationsDialog(tab='all'){
           <p style="font-size:13px;margin:4px 0;color:var(--text-contrast-secondary)">${esc(n.body)}</p>
           <small style="color:var(--muted)">${fmt(n.at)}</small>
         </button>
-        ${!n.read?`<button class="btn text" data-notification-read="${n.id}">${icon('check')} Đã đọc</button>`:''}
+        ${!n.read?`<button class="btn primary" data-notification-read="${n.id}">${icon('check')} Đã đọc</button>`:''}
       </article>`).join('')||'<div class="empty">Không có thông báo nào.</div>'}
     </div>
   `);

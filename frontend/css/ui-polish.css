@@ -3,6 +3,9 @@
   --ui-surface-radius: 18px;
   --ui-surface-gap: 16px;
   --ui-edge-light: rgba(255, 255, 255, 0.42);
+  --surface-edge-glow: rgba(255, 255, 255, 0.58);
+  --surface-halo: rgba(176, 227, 255, 0.3);
+  --surface-top-light: rgba(255, 255, 255, 0.28);
   --ui-shadow-soft:
     0 10px 26px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.34);
   --status-processing: #3b82f6;
@@ -22,8 +25,25 @@
 
 html.dark {
   --ui-edge-light: rgba(255, 255, 255, 0.12);
+  --surface-edge-glow: rgba(199, 222, 255, 0.24);
+  --surface-halo: rgba(124, 170, 255, 0.18);
+  --surface-top-light: rgba(178, 213, 255, 0.16);
   --ui-shadow-soft:
     0 12px 30px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+:where(.surface) {
+  position: relative;
+}
+
+.surface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(ellipse 46% 48px at 50% 0, var(--surface-top-light), transparent);
+  box-shadow: inset 0 0 0 1px var(--surface-edge-glow), 0 0 14px var(--surface-halo);
 }
 
 #app,

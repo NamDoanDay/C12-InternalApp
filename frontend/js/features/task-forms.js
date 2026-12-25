@@ -759,7 +759,7 @@ function catalogsWorkspace() {
       <div class="toolbar">
         <h2>${kind === 'officials' ? 'Công văn đăng ký' : 'Văn bản chỉ đạo'}</h2>
         <span class="grow"></span>
-        <button class="btn text" data-catalog-new="${kind}">${icon('plus')} Thêm mới</button>
+        <button class="btn primary" data-catalog-new="${kind}">${icon('plus')} Thêm mới</button>
       </div>
       <div class="catalog-search-wrap">${icon('search')}
         <input data-catalog-search="${kind}" placeholder="Tìm số, ngày, trích yếu..." aria-label="Tìm ${kind}">

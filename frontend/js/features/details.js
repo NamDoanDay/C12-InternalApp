@@ -267,7 +267,7 @@ function resourcesWorkspace() {
       <input id="resourceSearchInput" value="${esc(resourceSearch)}" placeholder="Tìm đơn vị, cơ quan quản lý, hệ thống..." aria-label="Tìm kiếm tài nguyên">
     </label>
     ${(resourceFilters.officials?.length || resourceFilters.documents?.length || resourceFilters.self || resourceSearch) ?
-      `<button class="btn text" id="clearResourceFilters">${icon('close')} Xóa bộ lọc</button>` : ''}
+      `<button class="btn primary" id="clearResourceFilters">${icon('close')} Xóa bộ lọc</button>` : ''}
   `;
 
   return head('Quản lý tài nguyên', '', btn('Tạo công việc mới', 'new-task', 'plus', 'primary')) +
@@ -277,8 +277,8 @@ function resourcesWorkspace() {
       <strong style="color:var(--text-contrast-primary)">Tài nguyên cấp phát theo công văn</strong>
       <span class="badge-count">${rows.length} hệ thống</span>
       <span class="grow"></span>
-      ${admin() ? '<button class="btn text" id="legacyToggle">Dữ liệu v4</button>' : ''}
-      <button class="btn text" id="addProjectionColumn">${icon('plus')} Thêm cột</button>
+      ${admin() ? '<button class="btn primary" id="legacyToggle">Dữ liệu v4</button>' : ''}
+      <button class="btn primary" id="addProjectionColumn">${icon('plus')} Thêm cột</button>
       ${ib('expand', 'fullscreen', 'Phóng to hoặc thu nhỏ bảng')}
     </div>
     <div class="filters" style="gap:12px;display:flex;align-items:center;flex-wrap:wrap">
@@ -325,8 +325,8 @@ function resourcesWorkspace() {
     </div>
     <div class="table-footer">
       <div class="flex gap">
-        <button class="btn text" id="addProjectionColumnBottom">${icon('plus')} Thêm cột</button>
-        ${btn('Thêm hàng mới', 'add-row', 'plus', 'text')}
+        <button class="btn primary" id="addProjectionColumnBottom">${icon('plus')} Thêm cột</button>
+        ${btn('Thêm hàng mới', 'add-row', 'plus', 'primary')}
       </div>
       <span class="small muted">${rows.length} hệ thống · Rê chuột để highlight hàng và ô</span>
     </div>

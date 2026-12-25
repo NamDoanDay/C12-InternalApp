@@ -160,7 +160,7 @@ function resourceView() {
       <strong style="color:var(--text-contrast-primary)">Dữ liệu tài nguyên</strong>
       <span class="badge-count">${rows.length} hệ thống</span>
       <span class="grow"></span>
-      ${btn('Thêm cột', 'add-column', 'plus', 'text')}
+      ${btn('Thêm cột', 'add-column', 'plus', 'primary')}
       ${ib('expand', 'fullscreen', 'Phóng to hoặc thu nhỏ bảng')}
     </div>
     <div class="filters">
@@ -173,7 +173,7 @@ function resourceView() {
           ${['Bộ ngành', 'Địa phương'].map(x => `<option ${filters.level === x ? 'selected' : ''}>${x}</option>`).join('')}
         </select>
       </label>
-      ${btn('Xóa bộ lọc', 'clear-filter', '', 'text')}
+      ${btn('Xóa bộ lọc', 'clear-filter', '', 'primary')}
     </div>
     <div class="table-scroll">
       <table class="data-table">
@@ -209,8 +209,8 @@ function resourceView() {
     </div>
     <div class="table-footer">
       <div class="flex gap">
-        ${btn('Thêm cột', 'add-column', 'plus', 'text')}
-        ${btn('Thêm hàng', 'add-row', 'plus', 'text')}
+        ${btn('Thêm cột', 'add-column', 'plus', 'primary')}
+        ${btn('Thêm hàng', 'add-row', 'plus', 'primary')}
       </div>
       <span class="small muted">${rows.length} / ${state.rows.length} hệ thống</span>
     </div>
@@ -283,7 +283,7 @@ function knowledgeView() {
           ${['Thông tư', 'Nghị định', 'Quyết định', 'Luật', 'Nghị quyết', 'Hướng dẫn', 'Quy định'].map(x => `<option value="${x}" ${knowledgeFilters.type === x ? 'selected' : ''}>${x}</option>`).join('')}
         </select>
       </label>
-      ${(knowledgeFilters.level || knowledgeFilters.agency || knowledgeFilters.type) ? `<button class="btn text" id="kfClear">Xóa bộ lọc (${list.length}/${state.knowledge.length})</button>` : ''}
+      ${(knowledgeFilters.level || knowledgeFilters.agency || knowledgeFilters.type) ? `<button class="btn primary" id="kfClear">Xóa bộ lọc (${list.length}/${state.knowledge.length})</button>` : ''}
     </div>
     <div class="knowledge-grid-modern">
       ${list.map(k => `
@@ -368,7 +368,7 @@ function accountsView() {
             <td>${u.archivedAt ? '<strong class="account-archived-status">Đã xóa</strong>' : `<span class="chip ${u.status === 'approved' ? 'active' : ''}">${{ approved: 'Đã duyệt', pending: 'Chờ duyệt', rejected: 'Từ chối', inactive: 'Ngừng hoạt động' }[u.status] || '—'}</span>`}</td>
             <td>${u.mustChangePassword ? 'Cần đổi mật khẩu' : '—'}</td>
             <td>${esc(state.people.find(p => p.id === u.personId)?.name || 'Chưa liên kết')}</td>
-            <td>${admin() ? `<button type="button" class="btn text" data-edit-account="${esc(u.id)}">Sửa tài khoản</button>${u.id !== session && !u.archivedAt ? ib('trash', 'delete-user:' + u.id, 'Xóa tài khoản') : ''}` : ''}</td>
+            <td>${admin() ? `<button type="button" class="btn primary" data-edit-account="${esc(u.id)}">Sửa tài khoản</button>${u.id !== session && !u.archivedAt ? ib('trash', 'delete-user:' + u.id, 'Xóa tài khoản') : ''}` : ''}</td>
           </tr>`).join('')}
         </tbody>
       </table>

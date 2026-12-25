@@ -580,14 +580,6 @@ textarea {
   flex-wrap: wrap;
 }
 
-.knowledge-card-modern .knowledge-action-link {
-  color: var(--text-secondary);
-}
-
-.knowledge-card-modern .knowledge-action-link:hover {
-  color: var(--text-primary);
-}
-
 .task-controls-surface {
   display: grid;
   gap: 14px;
@@ -1679,17 +1671,22 @@ html.dark .activity-item {
   max-width: 100%;
   min-height: 34px;
   padding: 6px 9px;
-  border: 1px solid var(--glass-border);
+  border-width: 1px;
+  border-style: solid;
   border-radius: 10px;
-  background: var(--glass-control-bg);
-  color: var(--text-primary);
   line-height: 1.35;
   text-align: left;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-.knowledge-card-modern .knowledge-action-link:hover {
+.knowledge-card-modern .knowledge-action-link:not(.primary) {
+  border-color: var(--glass-border);
+  background: var(--glass-control-bg);
+  color: var(--text-primary);
+}
+
+.knowledge-card-modern .knowledge-action-link:not(.primary):hover {
   background: var(--glass-row-hover);
   color: var(--text-primary);
 }
